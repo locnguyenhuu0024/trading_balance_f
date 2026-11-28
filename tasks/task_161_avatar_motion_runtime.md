@@ -63,3 +63,15 @@ Nothing else.
 Allowed write files (exact): `tools/avatar/src/main.js`, `assets/avatar/avatar.bundle.js`.
 RED-161-R01: record `grep -n "halfHeight \* 0.5" tools/avatar/src/main.js` (matches) before editing.
 GREEN-161-R01: two identical builds, node tests; coordinator Chromium matrix with half at 160×220 and full at 150×300 (plus a wide 1:1 case) — all clips play with no top crop and hands inside.
+
+## 14. Remediation R02 (coordinator audit attempt 2 → REWORK; design change CD-26)
+
+Attempt `4f19812d…` committed as the starting point (implements R01 exactly; builds identical f9597b0b…, node 95/95). Executor measurement: in the app boxes the arm-wide clips (wave, dance) only fit at attenuation 0.20 (full) / 0.05 (half), i.e. the gesture disappears. Attenuation is the wrong tool.
+CD-26 (coordinator): during a clip the camera eases out instead of shrinking the gesture.
+- AUD-161-3 (Must): per prepared clip × framing × live width (same cache key as R01), sample the clip (as `clipFits` does) and compute the needed half-height h: top `h ≥ maxY(head, hands) + 0.08 − camera centre Y`; sides (full framing only) `h ≥ (max|x hands| + 0.05) · height / width`. Half framing has no side check (hands may leave the sides like a bust shot). `zoom = clamp(h / baseHalfHeight, 1, 1.35)`.
+- Each frame while a clip plays, set the effective half-height to `baseHalfHeight · (1 + (zoom − 1) · weight)` (top/bottom and left/right via the existing aspect logic, projection updated); restore exactly the base framing when the clip finishes or is cancelled. A framing change during a clip still applies after it (existing deferral).
+- Only if `h / baseHalfHeight > 1.35`: keep zoom 1.35 and attenuate arm tracks with the existing loop (floor 0.3); if still not fitting, play the floor variant anyway and send one `motion` error. Bounds never cancel a clip.
+- `clipFits` / attenuation helpers may be reused; keep still-level frames identical (no camera change when no clip plays).
+Allowed write files (exact): `tools/avatar/src/main.js`, `assets/avatar/avatar.bundle.js`.
+RED-161-R02: record `grep -n "does not fit" tools/avatar/src/main.js` (matches the cancel path) before editing.
+GREEN-161-R02: two identical builds; node tests; coordinator Chromium at 150×300 full and 160×220 half, all 8 clips on pixiv, Donut and pixiv+Donut outfit: every clip plays (no bounds cancellation), no head/hand crop at the top, hands inside the sides in full framing, camera back to the base frame after each clip.

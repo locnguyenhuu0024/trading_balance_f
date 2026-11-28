@@ -334,6 +334,7 @@ Implements: REQ-237..REQ-243; AC-239..AC-242. Decisions D-049..D-051, CD-22..CD-
 - CD-22: clips inlined in the bundle (esbuild binary loader); no streaming protocol, no Flutter asset or pubspec change.
 - CD-23: blend procedural cache with clip by per-bone slerp; mixer skipped at w = 0 so Tĩnh renders as today.
 - CD-24: Tĩnh plays only the explicit try request; double-tap dance needs Vừa phải/Sôi động; reduced motion disables the try button.
+- CD-26 (2026-11-28, T161 audit): during a clip the camera eases out up to 1.35× to fit the gesture (sides checked in full framing only); arm attenuation is a fallback beyond that.
 - CD-25: wire names: levels `still|moderate|lively`; clips `cheer, dance, clap, wave, stretch, think, shrug, headInHands`.
 
 ### Planning workstreams
