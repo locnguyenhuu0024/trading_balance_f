@@ -1,6 +1,6 @@
 # Task 163 — Avatar dance redesign: grounded step-touch groove
 
-Status: READY
+Status: PASS
 Agent Role: implementation_executor
 Executor Class: E4
 Target Model: gpt-6.2-sol
@@ -44,4 +44,13 @@ Before editing, record `grep -n "def dance_step" -A18 tools/avatar/motions/autho
 Blender exit 0 with the new guards passing; two runs byte-identical; the other 7 clips byte-identical to HEAD; `REQUIRE_MOTIONS=1` validation 9/9; bundle rebuilt twice identical; node suite passes; Chromium frame strip (Pixiv, Donut) shows planted feet, low bent arms, no whole-body sway; user approves the strip.
 ### Task Buildability Gate
 Command: the Blender run + `python3 -I -B tools/avatar/build.py --deps "$DEPS"` + node tests above.
-Result: pending
+Result: PASS (coordinator, host)
+
+## 12. Coordinator Audit
+
+Attempt `d67146bc…` (1 attempt; first dispatch refused by the gate for fan-out status `NOT_REQUIRED`, corrected to `EXCEPTION`/`SINGLE_MATERIAL_WORKSTREAM` before any executor ran). Executor status BLOCKED only because it cannot run Blender. Scope: exact allowlist.
+Environment: the user's Blender had the VRM extension disabled again (likely prefs overwritten by the running GUI session); coordinator re-enabled it persistently (`addon_utils.enable(..., persistent=True)` + `save_userpref`), within the user's earlier install approval.
+Review: new step-touch `dance` table (10 beats of 0.6 s), one leg abducts per beat, knee bounce, torso yaw ≤ 15°, hips roll ≤ 3°, bent forearms in front alternating with the step, finishing pose with hands together; foot-plant pass keys hips Y per frame from both feet's rise; guards for planted foot, lifted foot, wrists below shoulders and hips roll raise on violation. Other clip tables untouched.
+Host evidence: RED-163 recorded pre-change (both legs/knees keyed every beat, no hips drop). Blender exit 0 with guards passing; `dance.vrma` 92,068 B, two runs identical; the other 7 clips byte-identical to HEAD; strict validation + node suite 95/95 (0 skipped); bundle rebuilt twice identical (cb20bd1e…). Chromium frame strip (Pixiv, Donut): feet planted, arms low and bent, no whole-body sway — user approved ("Ổn, chốt"). iOS simulator: double-tap on the home avatar plays the new dance.
+Dispatch route: UNVERIFIABLE (explicit gpt-6.2-sol / high). Buildability: PASS.
+Verdict: PASS

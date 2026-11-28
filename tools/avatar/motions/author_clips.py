@@ -62,25 +62,29 @@ HEAD_IN_HANDS_POSE = bilateral(
 )
 
 
-def dance_step(side, turn=0, closing=False):
-    # Each beat alternates the reaching foot and the forward arm.
+def dance_step(side, abduction, downbeat):
+    left_roll = abduction if side < 0 else 0
+    right_roll = -abduction if side > 0 else 0
+    thigh_pitch, knee_pitch = (-9, 16) if downbeat else (0, 0)
+    swing = side * abduction
     return {
-        "hips": (0, turn, side * 6),
-        "spine": (0, turn / 9, -side * 7),
-        "chest": (0, turn / 6 - side * 9, -side * 5),
-        "upperChest": (0, turn / 18, 0),
-        "head": (-4 if closing else 0, side * 8, side * 7),
-        "leftUpperArm": (0, -side * 34, -30 if closing else -45),
-        "rightUpperArm": (0, -side * 34, 42),
-        "leftLowerArm": (0, -42, 12),
-        "rightLowerArm": (0, 42, -12),
-        "leftUpperLeg": (-7 - side * 7, 0, 8 + side * 8),
-        "rightUpperLeg": (-7 + side * 7, 0, -8 + side * 8),
-        "leftLowerLeg": (12 + side * 10, 0, 0),
-        "rightLowerLeg": (12 - side * 10, 0, 0),
-        "leftFoot": (-5 - side * 3, 0, -side * 6),
-        "rightFoot": (-5 + side * 3, 0, -side * 6),
+        "chest": (0, -swing, 0),
+        "head": (5 if downbeat else 0, 0, 0),
+        "leftUpperArm": (0, -12 - swing, -78),
+        "rightUpperArm": (0, 12 - swing, 78),
+        "leftLowerArm": (0, -85, 0),
+        "rightLowerArm": (0, 85, 0),
+        "leftUpperLeg": (thigh_pitch, 0, left_roll),
+        "rightUpperLeg": (thigh_pitch, 0, right_roll),
+        "leftLowerLeg": (knee_pitch, 0, 0),
+        "rightLowerLeg": (knee_pitch, 0, 0),
+        # Counter the leg pitch and roll to keep the soles close to level.
+        "leftFoot": (-thigh_pitch - knee_pitch, 0, -left_roll),
+        "rightFoot": (-thigh_pitch - knee_pitch, 0, -right_roll),
     }
+
+
+DANCE_FINISH = bilateral(leftUpperArm=(0, -28, -94), leftLowerArm=(0, -63, -46))
 
 
 # (duration in seconds, normalized-rest Euler keys).
@@ -94,11 +98,15 @@ CLIPS = {
         *keys(1.77, **CHEER_DIP, chest=(8, 0, 0)),
     ]),
     "dance": (6, [
-        *keys(0.55, **dance_step(1)), *keys(1.25, **dance_step(-1)),
-        *keys(1.95, **dance_step(1)), *keys(2.65, **dance_step(-1)),
-        *keys(3.30, **dance_step(1, 18)), *keys(3.95, **dance_step(-1, 22)),
-        *keys(4.65, **dance_step(1, 32)), *keys(5.15, **dance_step(0, closing=True)),
-        *keys(5.38, **dance_step(0, closing=True)),
+        # Step out with straight knees, bounce, then straighten and touch back.
+        *[
+            key
+            for beat, side in enumerate((1, -1) * 4)
+            for phase, abduction, downbeat in ((0.10, 10, False), (0.25, 10, True), (0.50, 0, False))
+            for key in keys(beat * 0.6 + phase, **dance_step(side, abduction, downbeat))
+        ],
+        *keys(5.10, **DANCE_FINISH, head=(0, 0, 5)),
+        *keys(5.40, **DANCE_FINISH, head=(0, 0, 5)),
     ]),
     "clap": (2, [
         *keys(0.28, **CLAP_OPEN), *keys(0.51, **CLAP_CLOSED),
@@ -218,12 +226,74 @@ def author_action(armature, bones, scene, clip_id, seconds, table, normalized, s
     curves = getattr(action, "fcurves", None)
     if curves is None:
         curves = action.layers[0].strips[0].channelbag(animation.action_slot).fcurves
+    clamp_curves(curves)
+    if clip_id == "dance":
+        plant_dance_feet(armature, bones, scene, normalized)
+        location_path = bones["hips"].path_from_id("location")
+        clamp_curves(curve for curve in curves if curve.data_path == location_path)
+    return action
+
+
+def clamp_curves(curves):
     for curve in curves:
         for point in curve.keyframe_points:
             point.interpolation = "BEZIER"
             point.handle_left_type = point.handle_right_type = "AUTO_CLAMPED"
         curve.update()
-    return action
+
+
+def dance_foot_rises(evaluated, feet):
+    world = evaluated.matrix_world.to_3x3()
+    return [
+        (world @ (evaluated.pose.bones[foot.name].head - foot.bone.head_local)).z
+        for foot in feet
+    ]
+
+
+def plant_dance_feet(armature, bones, scene, normalized):
+    hips = bones["hips"]
+    basis = hips.bone.matrix_local.to_quaternion().inverted() @ normalized
+    up = Vector((0, 1, 0))
+    world_rise_per_unit = (armature.matrix_world.to_3x3() @ (normalized @ up)).z
+    feet = (bones["leftFoot"], bones["rightFoot"])
+    offsets = []
+    # Sample all rotations before inserting any hips location keys.
+    for current in range(scene.frame_start, scene.frame_end + 1):
+        scene.frame_set(current)
+        evaluated = armature.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        offsets.append(-min(dance_foot_rises(evaluated, feet)) / world_rise_per_unit)
+    for current, offset in enumerate(offsets, scene.frame_start):
+        hips.location = basis @ (offset * up)
+        hips.keyframe_insert("location", frame=current, group=hips.name)
+
+
+def check_dance(armature, bones, scene, normalized):
+    feet = (bones["leftFoot"], bones["rightFoot"])
+    hips = bones["hips"]
+    basis = hips.bone.matrix_local.to_quaternion().inverted() @ normalized
+    wrist_shoulders = [
+        (bones[side + "Hand"], bones.get(side + "Shoulder") or bones[side + "UpperArm"])
+        for side in ("left", "right")
+    ]
+    for sample in range(2 * scene.frame_start, 2 * scene.frame_end + 1):
+        whole, half = divmod(sample, 2)
+        scene.frame_set(whole, subframe=half / 2)
+        evaluated = armature.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        lower, higher = sorted(dance_foot_rises(evaluated, feet))
+        if abs(lower) > 0.01:
+            raise RuntimeError(f"dance: lower foot is more than 0.01 m from rest at frame {sample / 2}")
+        if higher > 0.06:
+            raise RuntimeError(f"dance: higher foot exceeds 0.06 m above rest at frame {sample / 2}")
+
+        pose = evaluated.pose.bones
+        world = evaluated.matrix_world.to_3x3()
+        for wrist, shoulder in wrist_shoulders:
+            if (world @ (pose[wrist.name].head - pose[shoulder.name].head)).z > 0:
+                raise RuntimeError(f"dance: wrist exceeds shoulder height at frame {sample / 2}")
+        rotation = basis.inverted() @ pose[hips.name].matrix_basis.to_quaternion() @ basis
+        if abs(rotation.to_euler("XYZ").z) > radians(3):
+            raise RuntimeError(f"dance: hips roll exceeds 3 degrees at frame {sample / 2}")
+    scene.frame_set(scene.frame_start)
 
 
 def check_wrist_height(armature, bones, scene, clip_id, up, span):
@@ -256,6 +326,8 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     for clip_id, (seconds, table) in CLIPS.items():
         action = author_action(armature, bones, scene, clip_id, seconds, table, normalized, span)
+        if clip_id == "dance":
+            check_dance(armature, bones, scene, normalized)
         check_wrist_height(armature, bones, scene, clip_id, up, span)
         path = out / f"{clip_id}.vrma"
         if bpy.ops.export_scene.vrma(filepath=str(path)) != {"FINISHED"}:
