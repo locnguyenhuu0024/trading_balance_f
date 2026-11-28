@@ -41,7 +41,7 @@ Protected files; `tools/avatar/src/**`, `build.py`, other `assets/**`, `lib/**`,
 
 ## 9. Mandatory Verification
 ### RED — RED-160
-`NODE_PATH=/private/tmp/claude-501/-Users-locnguyen-projects-trading-balance-f/02dda968-4471-429d-89b5-19ee52747604/scratchpad/avatar-deps/node_modules node --test tools/avatar/test/motions.test.js` before files exist → fails (not skipped) when `REQUIRE_MOTIONS=1`.
+`DEPS_NODE_MODULES=/private/tmp/claude-501/-Users-locnguyen-projects-trading-balance-f/02dda968-4471-429d-89b5-19ee52747604/scratchpad/avatar-deps/node_modules NODE_OPTIONS="--import /private/tmp/claude-501/-Users-locnguyen-projects-trading-balance-f/02dda968-4471-429d-89b5-19ee52747604/scratchpad/deps-hook.mjs" node --test tools/avatar/test/motions.test.js` before files exist → fails (not skipped) when `REQUIRE_MOTIONS=1`.
 ### GREEN — GREEN-160
 After the coordinator Blender run: same command with `REQUIRE_MOTIONS=1` passes; coordinator renders peak frames per clip (Blender) and reviews them with the user.
 ### Task Buildability Gate

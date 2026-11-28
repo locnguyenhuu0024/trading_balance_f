@@ -22,7 +22,7 @@ The CCB dispatcher passes `--model gpt-6.2-sol` and `model_reasoning_effort=medi
 Pure, unit-tested building blocks for avatar motions; no rendering change yet.
 
 ## 3. Preconditions
-T157 PASS. Offline deps: `DEPS=/private/tmp/claude-501/-Users-locnguyen-projects-trading-balance-f/02dda968-4471-429d-89b5-19ee52747604/scratchpad/avatar-deps`; run tests with `NODE_PATH=$DEPS/node_modules node --test tools/avatar/test/`. No network.
+T157 PASS. Offline deps: `DEPS=/private/tmp/claude-501/-Users-locnguyen-projects-trading-balance-f/02dda968-4471-429d-89b5-19ee52747604/scratchpad/avatar-deps`; run tests with `DEPS_NODE_MODULES=/private/tmp/claude-501/-Users-locnguyen-projects-trading-balance-f/02dda968-4471-429d-89b5-19ee52747604/scratchpad/avatar-deps/node_modules NODE_OPTIONS="--import /private/tmp/claude-501/-Users-locnguyen-projects-trading-balance-f/02dda968-4471-429d-89b5-19ee52747604/scratchpad/deps-hook.mjs" node --test tools/avatar/test/` (ESM resolver hook; NODE_PATH is ignored by ESM). No network.
 
 ## 4. Allowed Scope (exact files)
 New: `tools/avatar/src/motion.js`, `tools/avatar/src/blend.js`, `tools/avatar/test/motion.test.js`, `tools/avatar/test/blend.test.js`.
@@ -52,7 +52,7 @@ Protected files; `main.js`, `build.py`, `assets/**`, `lib/**`, `test/**` (Flutte
 ### RED — RED-159
 Before implementation: scheduler idle at moderate in [20,30] s, never at still, nothing under reducedMotion, try plays at still, doubleTap ignored at still; double-tap emits `doubleTap`; protocol accepts `setMotionLevel`/`playMotion`; blend w = 0 identity. Must fail on the base commit.
 ### GREEN — GREEN-159
-`NODE_PATH=$DEPS/node_modules node --test tools/avatar/test/` all pass (existing tests unchanged).
+`DEPS_NODE_MODULES=/private/tmp/claude-501/-Users-locnguyen-projects-trading-balance-f/02dda968-4471-429d-89b5-19ee52747604/scratchpad/avatar-deps/node_modules NODE_OPTIONS="--import /private/tmp/claude-501/-Users-locnguyen-projects-trading-balance-f/02dda968-4471-429d-89b5-19ee52747604/scratchpad/deps-hook.mjs" node --test tools/avatar/test/` all pass (existing tests unchanged).
 ### Task Buildability Gate
 Command: `node --check` on every changed/new `tools/avatar/src/*.js` and `python3 tools/avatar/build.py --deps "$DEPS"` producing a byte-identical `assets/avatar/avatar.bundle.js` (new modules are not imported by `main.js` yet).
 Result: pending
