@@ -9,6 +9,7 @@ import '../domain/avatar_colors.dart';
 import '../domain/avatar_display.dart';
 import '../domain/avatar_model.dart';
 import '../domain/avatar_mood.dart';
+import '../domain/avatar_motion.dart';
 import 'avatar_renderer.dart';
 
 AvatarRenderer createPlatformAvatarRenderer(AvatarModel model) =>
@@ -42,6 +43,7 @@ class _WebAvatarRenderer implements AvatarRenderer {
   AvatarColors _colors = AvatarColors.empty;
   List<String> _outfit = const [];
   AvatarFraming _framing = AvatarFraming.full;
+  AvatarMotionLevel _motionLevel = AvatarMotionLevel.moderate;
   bool _paused = false;
   bool _reducedMotion = false;
   bool _ready = false;
@@ -64,7 +66,7 @@ class _WebAvatarRenderer implements AvatarRenderer {
     if (event == null) return;
     if (event is AvatarModelLoaded) _iframe?.style.opacity = '1';
     _events.add(event);
-    if (event is AvatarError && event.code != 'outfit') _failed = true;
+    if (event is AvatarError && isFatalAvatarError(event.code)) _failed = true;
     if (event is AvatarReady && !_ready) {
       _ready = true;
       setReducedMotion(_reducedMotion);
@@ -72,6 +74,7 @@ class _WebAvatarRenderer implements AvatarRenderer {
       setColors(_colors);
       setOutfit(_outfit);
       setFraming(_framing);
+      setMotionLevel(_motionLevel);
       if (_paused) setPaused(true);
     }
   }
@@ -121,6 +124,17 @@ class _WebAvatarRenderer implements AvatarRenderer {
   void setFraming(AvatarFraming framing) {
     _framing = framing;
     _send({'type': 'setFraming', 'mode': framing.wireName});
+  }
+
+  @override
+  void setMotionLevel(AvatarMotionLevel level) {
+    _motionLevel = level;
+    _send({'type': 'setMotionLevel', 'level': level.wireName});
+  }
+
+  @override
+  void playMotion(String id) {
+    _send({'type': 'playMotion', 'id': id});
   }
 
   @override

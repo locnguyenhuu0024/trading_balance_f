@@ -23,6 +23,7 @@ import 'features/avatar/avatar_licenses.dart';
 import 'features/avatar/domain/avatar_colors.dart';
 import 'features/avatar/domain/avatar_display.dart';
 import 'features/avatar/domain/avatar_model.dart';
+import 'features/avatar/domain/avatar_motion.dart';
 import 'features/avatar/domain/avatar_outfit.dart';
 import 'features/portfolio/presentation/portfolio_screen.dart'
     show hideBalanceProvider;
@@ -43,6 +44,7 @@ class AppStartupData {
     this.avatarColors = const {},
     this.avatarOutfits = const {},
     this.avatarFraming = AvatarFraming.full,
+    this.avatarMotionLevel = AvatarMotionLevel.moderate,
     this.avatarScalePercent = AvatarScale.defaultPercent,
     this.selectedConnectionId = defaultConnectionId,
   });
@@ -59,6 +61,7 @@ class AppStartupData {
   final Map<String, AvatarColors> avatarColors;
   final Map<String, List<String>> avatarOutfits;
   final AvatarFraming avatarFraming;
+  final AvatarMotionLevel avatarMotionLevel;
   final int avatarScalePercent;
   final String selectedConnectionId;
 }
@@ -155,6 +158,15 @@ Future<AppStartupData> initializeAppStartup({
     debugPrint('Avatar framing restoration failed; using the default.');
   }
 
+  var avatarMotionLevel = AvatarMotionLevel.moderate;
+  try {
+    avatarMotionLevel = AvatarMotionLevel.fromWire(
+      await helper.getAvatarMotion(),
+    );
+  } catch (_) {
+    debugPrint('Avatar motion restoration failed; using the default.');
+  }
+
   var avatarScalePercent = AvatarScale.defaultPercent;
   try {
     avatarScalePercent = await helper.getAvatarScale();
@@ -187,6 +199,7 @@ Future<AppStartupData> initializeAppStartup({
     avatarColors: avatarColors,
     avatarOutfits: avatarOutfits,
     avatarFraming: avatarFraming,
+    avatarMotionLevel: avatarMotionLevel,
     avatarScalePercent: avatarScalePercent,
     selectedConnectionId: selectedConnectionId,
   );
@@ -225,6 +238,9 @@ Widget buildInitializedApp(AppStartupData startup, {Widget? home}) {
       avatarColorsProvider.overrideWith((ref) => startup.avatarColors),
       avatarOutfitsProvider.overrideWith((ref) => startup.avatarOutfits),
       avatarFramingProvider.overrideWith((ref) => startup.avatarFraming),
+      avatarMotionLevelProvider.overrideWith(
+        (ref) => startup.avatarMotionLevel,
+      ),
       avatarScalePercentProvider.overrideWith(
         (ref) => startup.avatarScalePercent,
       ),
@@ -622,6 +638,16 @@ class WebStorageHelper extends SecureStorageHelper {
   Future<void> saveAvatarFraming(String framing) async {
     if (!await _prefs.setString('AVATAR_FRAMING', framing)) {
       throw StateError('Unable to save avatar framing on the web.');
+    }
+  }
+
+  @override
+  Future<String?> getAvatarMotion() async => _prefs.getString('AVATAR_MOTION');
+
+  @override
+  Future<void> saveAvatarMotion(String level) async {
+    if (!await _prefs.setString('AVATAR_MOTION', level)) {
+      throw StateError('Unable to save avatar motion on the web.');
     }
   }
 

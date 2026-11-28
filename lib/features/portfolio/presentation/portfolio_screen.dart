@@ -26,6 +26,7 @@ import '../../avatar/domain/avatar_colors.dart';
 import '../../avatar/domain/avatar_display.dart';
 import '../../avatar/domain/avatar_model.dart';
 import '../../avatar/domain/avatar_mood.dart';
+import '../../avatar/domain/avatar_motion.dart';
 import '../../avatar/domain/avatar_outfit.dart';
 import '../../avatar/presentation/floating_avatar.dart';
 import '../../settings/presentation/settings_screen.dart';
@@ -357,6 +358,7 @@ class _PortfolioScreenState extends ConsumerState<PortfolioScreen> {
                   mood: avatarMoodFor(avatarRatio, hidden: isBalanceHidden),
                   outfit: outfit,
                   framing: ref.watch(avatarFramingProvider),
+                  motionLevel: ref.watch(avatarMotionLevelProvider),
                   scalePercent: ref.watch(avatarScalePercentProvider),
                   colors:
                       (ref.watch(avatarColorsProvider)[model.id] ??

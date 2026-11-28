@@ -20,6 +20,7 @@ import '../../../core/widgets/responsive_form_content.dart';
 import '../../../core/widgets/scope_bar.dart';
 import '../../avatar/domain/avatar_display.dart';
 import '../../avatar/domain/avatar_model.dart';
+import '../../avatar/domain/avatar_motion.dart';
 import '../../fractal_tracker/presentation/providers/fractal_provider.dart';
 import '../../portfolio/presentation/portfolio_screen.dart';
 import 'settings_avatar_model_page.dart';
@@ -33,6 +34,7 @@ final avatarEnabledProvider = StateProvider<bool>((ref) => false);
 final biometricAuthProvider = StateProvider<bool>((ref) => true);
 
 final _avatarFramingSavingProvider = StateProvider<bool>((ref) => false);
+final _avatarMotionSavingProvider = StateProvider<bool>((ref) => false);
 
 final _avatarScaleSaverProvider = Provider<_AvatarScaleSaver>(
   (ref) => _AvatarScaleSaver(
@@ -240,6 +242,29 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  Future<void> _saveAvatarMotion(AvatarMotionLevel level) async {
+    final saving = ref.read(_avatarMotionSavingProvider.notifier);
+    if (saving.state) return;
+    final selection = ref.read(avatarMotionLevelProvider.notifier);
+    final previous = selection.state;
+    if (previous == level) return;
+
+    final storage = ref.read(secureStorageProvider);
+    final messenger = ScaffoldMessenger.of(context);
+    selection.state = level;
+    saving.state = true;
+    try {
+      await storage.saveAvatarMotion(level.wireName);
+    } catch (_) {
+      if (selection.mounted && selection.state == level) {
+        selection.state = previous;
+      }
+      _showAvatarSaveError(messenger);
+    } finally {
+      if (saving.mounted) saving.state = false;
+    }
+  }
+
   // --- Hàm tiện ích để lưu toàn bộ App Preferences ---
   Future<void> _saveAllPreferences() async {
     final storage = ref.read(secureStorageProvider);
@@ -420,9 +445,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   ) {
     final framing = ref.watch(avatarFramingProvider);
     final framingSaving = ref.watch(_avatarFramingSavingProvider);
+    final motionLevel = ref.watch(avatarMotionLevelProvider);
+    final motionSaving = ref.watch(_avatarMotionSavingProvider);
     final scale = ref.watch(avatarScalePercentProvider);
     final scaleSaver = ref.watch(_avatarScaleSaverProvider);
     final scaleLabel = '$scale%';
+    const segmentStyle = ButtonStyle(
+      visualDensity: VisualDensity.standard,
+      tapTargetSize: MaterialTapTargetSize.padded,
+    );
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -434,10 +465,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           SegmentedButton<AvatarFraming>(
             key: const Key('settings-avatar-framing'),
             expandedInsets: EdgeInsets.zero,
-            style: const ButtonStyle(
-              visualDensity: VisualDensity.standard,
-              tapTargetSize: MaterialTapTargetSize.padded,
-            ),
+            style: segmentStyle,
             segments: [
               for (final option in AvatarFraming.values)
                 ButtonSegment(
@@ -450,6 +478,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ? (selected) => _saveAvatarFraming(selected.single)
                 : null,
           ),
+          const SizedBox(height: 12),
+          const Text('Chuyển động'),
+          const SizedBox(height: 4),
+          SegmentedButton<AvatarMotionLevel>(
+            key: const Key('settings-avatar-motion'),
+            expandedInsets: EdgeInsets.zero,
+            style: segmentStyle,
+            segments: [
+              for (final option in AvatarMotionLevel.values)
+                ButtonSegment(
+                  value: option,
+                  label: Text(option.label, textAlign: TextAlign.center),
+                ),
+            ],
+            selected: {motionLevel},
+            onSelectionChanged: enabled && !motionSaving
+                ? (selected) => _saveAvatarMotion(selected.single)
+                : null,
+          ),
+          if (MediaQuery.disableAnimationsOf(context))
+            const Text('Đang tắt do cài đặt giảm chuyển động của hệ thống'),
           const SizedBox(height: 12),
           ExcludeSemantics(
             child: Row(

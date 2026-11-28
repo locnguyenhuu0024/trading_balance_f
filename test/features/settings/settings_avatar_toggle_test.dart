@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trading_balance_f/core/security/secure_storage_helper.dart';
 import 'package:trading_balance_f/features/avatar/domain/avatar_display.dart';
+import 'package:trading_balance_f/features/avatar/domain/avatar_motion.dart';
 import 'package:trading_balance_f/features/settings/presentation/settings_screen.dart';
 
 class _AvatarStorage extends SecureStorageHelper {
@@ -14,9 +15,11 @@ class _AvatarStorage extends SecureStorageHelper {
   final bool enabled;
   final pendingSave = Completer<void>();
   final pendingFraming = Completer<void>();
+  final pendingMotion = Completer<void>();
   final scaleWrites = <(int, Completer<void>)>[];
   bool? requestedValue;
   String? requestedFraming;
+  String? requestedMotion;
 
   @override
   Future<String?> getOkxApiKey() => Completer<String?>().future;
@@ -37,6 +40,12 @@ class _AvatarStorage extends SecureStorageHelper {
   }
 
   @override
+  Future<void> saveAvatarMotion(String level) {
+    requestedMotion = level;
+    return pendingMotion.future;
+  }
+
+  @override
   Future<void> saveAvatarScale(int percent) {
     final result = Completer<void>();
     scaleWrites.add((percent, result));
@@ -46,14 +55,16 @@ class _AvatarStorage extends SecureStorageHelper {
 
 final _avatarSwitch = find.byKey(const Key('settings-avatar-switch'));
 final _framing = find.byKey(const Key('settings-avatar-framing'));
+final _motion = find.byKey(const Key('settings-avatar-motion'));
 final _scale = find.byKey(const Key('settings-avatar-scale-slider'));
 
 Slider _slider(WidgetTester tester) => tester.widget<Slider>(_scale);
 
 Future<ProviderContainer> _showSettings(
   WidgetTester tester,
-  _AvatarStorage storage,
-) async {
+  _AvatarStorage storage, {
+  bool reducedMotion = false,
+}) async {
   addTearDown(storage.dispose);
   await tester.pumpWidget(
     ProviderScope(
@@ -61,7 +72,15 @@ Future<ProviderContainer> _showSettings(
         secureStorageProvider.overrideWithValue(storage),
         vndExchangeRateProvider.overrideWith((ref) async => 25400),
       ],
-      child: const MaterialApp(home: SettingsScreen()),
+      child: MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(disableAnimations: reducedMotion),
+          child: child!,
+        ),
+        home: const SettingsScreen(),
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -72,6 +91,65 @@ Future<ProviderContainer> _showSettings(
 
 void main() {
   FlutterSecureStorage.setMockInitialValues({});
+
+  testWidgets('RED-162 motion setting is disabled when the avatar is off', (
+    tester,
+  ) async {
+    final storage = _AvatarStorage();
+    await _showSettings(tester, storage);
+    final motion = tester.widget<SegmentedButton<AvatarMotionLevel>>(_motion);
+    expect(motion.selected, {AvatarMotionLevel.moderate});
+    expect(motion.onSelectionChanged, isNull);
+    expect(tester.getSize(_motion).height, greaterThanOrEqualTo(48));
+  });
+
+  testWidgets('GREEN-162 shows the system reduced-motion hint', (tester) async {
+    final storage = _AvatarStorage(enabled: true);
+    await _showSettings(tester, storage, reducedMotion: true);
+    expect(
+      find.text('Đang tắt do cài đặt giảm chuyển động của hệ thống'),
+      findsOneWidget,
+    );
+  });
+
+  for (final fails in [false, true]) {
+    testWidgets(
+      '${fails ? 'RED' : 'GREEN'}-162 motion saves optimistically and rolls back on failure ($fails)',
+      (tester) async {
+        final storage = _AvatarStorage(enabled: true);
+        final container = await _showSettings(tester, storage);
+        final lively = find.text('Sôi động');
+        await tester.ensureVisible(lively);
+        await tester.pumpAndSettle();
+        await tester.tap(lively);
+        await tester.pump();
+        expect(storage.requestedMotion, 'lively');
+        expect(
+          container.read(avatarMotionLevelProvider),
+          AvatarMotionLevel.lively,
+        );
+
+        if (fails) {
+          storage.pendingMotion.completeError(StateError('save failed'));
+        } else {
+          storage.pendingMotion.complete();
+        }
+        await tester.pumpAndSettle();
+        final expected = fails
+            ? AvatarMotionLevel.moderate
+            : AvatarMotionLevel.lively;
+        expect(container.read(avatarMotionLevelProvider), expected);
+        expect(
+          tester.widget<SegmentedButton<AvatarMotionLevel>>(_motion).selected,
+          {expected},
+        );
+        expect(
+          find.text('Không lưu được cài đặt'),
+          fails ? findsOneWidget : findsNothing,
+        );
+      },
+    );
+  }
 
   testWidgets('RED-158 framing and size controls are disabled when off', (
     tester,

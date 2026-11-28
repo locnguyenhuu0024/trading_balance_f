@@ -181,6 +181,7 @@ class SecureStorageHelper {
   static const String _avatarColors = 'AVATAR_COLORS';
   static const String _avatarOutfits = 'AVATAR_OUTFITS';
   static const String _avatarFraming = 'AVATAR_FRAMING';
+  static const String _avatarMotion = 'AVATAR_MOTION';
   static const String _avatarScale = 'AVATAR_SCALE';
   static const String _rememberedTradePasswordPrefix =
       'REMEMBERED_TRADE_PASSWORD_V1_';
@@ -382,6 +383,11 @@ class SecureStorageHelper {
 
   Future<void> saveAvatarFraming(String framing) =>
       _storage.write(key: _avatarFraming, value: framing);
+
+  Future<String?> getAvatarMotion() => _storage.read(key: _avatarMotion);
+
+  Future<void> saveAvatarMotion(String level) =>
+      _storage.write(key: _avatarMotion, value: level);
 
   Future<int> getAvatarScale() async =>
       AvatarScale.normalize(await _storage.read(key: _avatarScale));

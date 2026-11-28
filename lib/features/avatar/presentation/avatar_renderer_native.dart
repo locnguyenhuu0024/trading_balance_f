@@ -10,6 +10,7 @@ import '../domain/avatar_colors.dart';
 import '../domain/avatar_display.dart';
 import '../domain/avatar_model.dart';
 import '../domain/avatar_mood.dart';
+import '../domain/avatar_motion.dart';
 import '../domain/avatar_outfit.dart';
 import 'avatar_renderer.dart';
 
@@ -31,6 +32,7 @@ class _NativeAvatarRenderer implements AvatarRenderer {
   AvatarColors _colors = AvatarColors.empty;
   List<String> _outfit = const [];
   AvatarFraming _framing = AvatarFraming.full;
+  AvatarMotionLevel _motionLevel = AvatarMotionLevel.moderate;
   final _streamedDonors = <String>{};
   bool _modelLoaded = false;
   bool _streamingDonors = false;
@@ -78,7 +80,7 @@ class _NativeAvatarRenderer implements AvatarRenderer {
     if (!_active) return;
     final event = decodeAvatarEvent(raw);
     if (event == null) return;
-    if (event is AvatarError && event.code != 'outfit') {
+    if (event is AvatarError && isFatalAvatarError(event.code)) {
       _fail(event);
       return;
     }
@@ -101,6 +103,7 @@ class _NativeAvatarRenderer implements AvatarRenderer {
         _send({'type': 'setColors', 'colors': _colors.toJson()}),
         _send({'type': 'setOutfit', 'items': _outfit}),
         _send({'type': 'setFraming', 'mode': _framing.wireName}),
+        _send({'type': 'setMotionLevel', 'level': _motionLevel.wireName}),
         if (_paused) _send({'type': 'setPaused', 'paused': true}),
       ]);
       if (_active) await _streamModel(_model);
@@ -196,6 +199,17 @@ class _NativeAvatarRenderer implements AvatarRenderer {
   void setFraming(AvatarFraming framing) {
     _framing = framing;
     unawaited(_send({'type': 'setFraming', 'mode': framing.wireName}));
+  }
+
+  @override
+  void setMotionLevel(AvatarMotionLevel level) {
+    _motionLevel = level;
+    unawaited(_send({'type': 'setMotionLevel', 'level': level.wireName}));
+  }
+
+  @override
+  void playMotion(String id) {
+    unawaited(_send({'type': 'playMotion', 'id': id}));
   }
 
   @override

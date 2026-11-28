@@ -9,6 +9,7 @@ import 'package:trading_balance_f/core/security/secure_storage_helper.dart';
 import 'package:trading_balance_f/features/avatar/domain/avatar_colors.dart';
 import 'package:trading_balance_f/features/avatar/domain/avatar_display.dart';
 import 'package:trading_balance_f/features/avatar/domain/avatar_mood.dart';
+import 'package:trading_balance_f/features/avatar/domain/avatar_motion.dart';
 import 'package:trading_balance_f/features/avatar/domain/avatar_outfit.dart';
 import 'package:trading_balance_f/features/avatar/presentation/avatar_renderer.dart';
 import 'package:trading_balance_f/features/settings/presentation/settings_avatar_customize_page.dart';
@@ -26,7 +27,61 @@ const _shoes = 'donut-chan:shoes';
 final _savedHair = AvatarColors.empty.withPart(AvatarPart.hair, _blue);
 final _otherModel = AvatarColors.empty.withPart(AvatarPart.accessory, _green);
 
+final _tryMotion = find.byKey(const Key('customize-try-motion'));
+
 void main() {
+  testWidgets('GREEN-162 tries each clip in order without a dirty change', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    addTearDown(semantics.dispose);
+    final fixture = await _open(tester, motionLevel: AvatarMotionLevel.still);
+    final renderer = fixture.renderer;
+    renderer.emit(const AvatarModelLoaded());
+    await tester.pumpAndSettle();
+    expect(renderer.motionLevels, [AvatarMotionLevel.still]);
+    expect(tester.getSize(_tryMotion).height, greaterThanOrEqualTo(48));
+    expect(
+      tester.getBottomLeft(find.byKey(avatarFakeKey)).dy,
+      lessThanOrEqualTo(tester.getTopLeft(_tryMotion).dy),
+    );
+    expect(
+      tester.getBottomLeft(_tryMotion).dy,
+      lessThanOrEqualTo(tester.getTopLeft(find.byType(TabBar)).dy),
+    );
+
+    for (final (label, id) in [
+      ('Nhảy', 'dance'),
+      ('Cổ vũ', 'cheer'),
+      ('Vẫy tay', 'wave'),
+      ('Vỗ tay', 'clap'),
+      ('Nhảy', 'dance'),
+    ]) {
+      expect(find.bySemanticsLabel('Thử điệu nhảy: $label'), findsOneWidget);
+      await tester.tap(_tryMotion);
+      await tester.pumpAndSettle();
+      expect(renderer.playedMotions.last, id);
+    }
+    expect(renderer.playedMotions, ['dance', 'cheer', 'wave', 'clap', 'dance']);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Open'), findsOneWidget);
+    expect(fixture.storage.writes, isEmpty);
+  });
+
+  testWidgets('GREEN-162 disables try under reduced motion without tabs', (
+    tester,
+  ) async {
+    final fixture = await _open(tester, modelId: _donut, reducedMotion: true);
+    expect(find.byType(TabBar), findsNothing);
+    expect(tester.widget<FilledButton>(_tryMotion).onPressed, isNull);
+    expect(
+      tester.getBottomLeft(_tryMotion).dy,
+      lessThanOrEqualTo(tester.getTopLeft(find.byType(HueRingPicker)).dy),
+    );
+    expect(fixture.renderer.playedMotions, isEmpty);
+  });
+
   testWidgets('GREEN-158 preview follows framing and ignores home scale', (
     tester,
   ) async {
@@ -444,6 +499,8 @@ _open(
   AvatarColors? donutColors,
   Map<String, List<String>> outfits = const {},
   bool failOutfits = false,
+  bool reducedMotion = false,
+  AvatarMotionLevel motionLevel = AvatarMotionLevel.moderate,
 }) async {
   final storage = _Storage(failOutfits: failOutfits);
   final renderer = FakeAvatarRenderer();
@@ -452,6 +509,7 @@ _open(
     ProviderScope(
       overrides: [
         secureStorageProvider.overrideWithValue(storage),
+        avatarMotionLevelProvider.overrideWith((ref) => motionLevel),
         avatarOutfitsProvider.overrideWith((ref) => outfits),
         avatarColorsProvider.overrideWith(
           (ref) => {
@@ -462,6 +520,12 @@ _open(
         avatarRendererFactoryProvider.overrideWithValue((_) => renderer),
       ],
       child: MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(disableAnimations: reducedMotion),
+          child: child!,
+        ),
         home: Scaffold(
           body: Builder(
             builder: (context) => TextButton(

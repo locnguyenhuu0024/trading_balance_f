@@ -9,6 +9,7 @@ import '../domain/avatar_colors.dart';
 import '../domain/avatar_display.dart';
 import '../domain/avatar_model.dart';
 import '../domain/avatar_mood.dart';
+import '../domain/avatar_motion.dart';
 import 'avatar_renderer.dart';
 
 class AvatarView extends ConsumerStatefulWidget {
@@ -19,6 +20,8 @@ class AvatarView extends ConsumerStatefulWidget {
     required this.colors,
     this.outfit = const [],
     this.framing = AvatarFraming.full,
+    this.motionLevel = AvatarMotionLevel.moderate,
+    this.motionRequest,
     required this.semanticsLabel,
     this.onDragStart,
     this.onDragUpdate,
@@ -31,6 +34,8 @@ class AvatarView extends ConsumerStatefulWidget {
   final AvatarColors colors;
   final List<String> outfit;
   final AvatarFraming framing;
+  final AvatarMotionLevel motionLevel;
+  final ({String id, int serial})? motionRequest;
   final String semanticsLabel;
   final VoidCallback? onDragStart;
   final GestureLongPressMoveUpdateCallback? onDragUpdate;
@@ -46,6 +51,7 @@ class _AvatarViewState extends ConsumerState<AvatarView>
   late final Widget _view;
   late final StreamSubscription<AvatarEvent> _events;
   bool _loaded = false;
+  ({String id, int serial})? _lastMotionRequest;
   bool _failed = false;
   bool? _reducedMotion;
   bool _dragging = false;
@@ -63,6 +69,8 @@ class _AvatarViewState extends ConsumerState<AvatarView>
     _renderer.setColors(widget.colors);
     _renderer.setOutfit(widget.outfit);
     _renderer.setFraming(widget.framing);
+    _renderer.setMotionLevel(widget.motionLevel);
+    _lastMotionRequest = widget.motionRequest;
     final binding = WidgetsBinding.instance;
     binding.addObserver(this);
     final lifecycle = binding.lifecycleState;
@@ -95,6 +103,14 @@ class _AvatarViewState extends ConsumerState<AvatarView>
     if (widget.framing != oldWidget.framing) {
       _renderer.setFraming(widget.framing);
     }
+    if (widget.motionLevel != oldWidget.motionLevel) {
+      _renderer.setMotionLevel(widget.motionLevel);
+    }
+    final request = widget.motionRequest;
+    if (request != null && request.serial != _lastMotionRequest?.serial) {
+      _lastMotionRequest = request;
+      if (_loaded) _renderer.playMotion(request.id);
+    }
     if (widget.colors != oldWidget.colors) {
       _renderer.setColors(widget.colors);
     }
@@ -118,9 +134,13 @@ class _AvatarViewState extends ConsumerState<AvatarView>
       case AvatarReady():
         break;
       case AvatarModelLoaded():
-        if (!_loaded) setState(() => _loaded = true);
+        if (!_loaded) {
+          setState(() => _loaded = true);
+          final request = _lastMotionRequest;
+          if (request != null) _renderer.playMotion(request.id);
+        }
       case AvatarError(:final code):
-        if (code != 'outfit') setState(() => _failed = true);
+        if (isFatalAvatarError(code)) setState(() => _failed = true);
       case AvatarInteraction():
         unawaited(HapticFeedback.lightImpact());
     }

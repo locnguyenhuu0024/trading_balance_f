@@ -12,6 +12,7 @@ import '../../avatar/domain/avatar_colors.dart';
 import '../../avatar/domain/avatar_display.dart';
 import '../../avatar/domain/avatar_model.dart';
 import '../../avatar/domain/avatar_mood.dart';
+import '../../avatar/domain/avatar_motion.dart';
 import '../../avatar/domain/avatar_outfit.dart';
 import '../../avatar/presentation/avatar_view.dart';
 
@@ -36,6 +37,7 @@ class _SettingsAvatarCustomizePageState
   late List<String> _outfit;
   late List<AvatarPart> _parts;
   var _tab = 0;
+  ({String id, int serial})? _motionRequest;
   late AvatarColors _draft;
   late AvatarColors _previewColors;
   late AvatarPart _selectedPart;
@@ -209,6 +211,11 @@ class _SettingsAvatarCustomizePageState
   @override
   Widget build(BuildContext context) {
     final framing = ref.watch(avatarFramingProvider);
+    final motionLevel = ref.watch(avatarMotionLevelProvider);
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    final motionSerial = _motionRequest?.serial ?? 0;
+    final (nextClipId, nextClipLabel) =
+        avatarTryClips[motionSerial % avatarTryClips.length];
     final screenHeight = MediaQuery.sizeOf(context).height;
     final previewHeight = switch (framing) {
       AvatarFraming.full => (screenHeight * 0.45).clamp(300.0, 420.0),
@@ -249,9 +256,32 @@ class _SettingsAvatarCustomizePageState
                             colors: _previewColors.restrictTo(_parts),
                             outfit: _outfit,
                             framing: framing,
+                            motionLevel: motionLevel,
+                            motionRequest: _motionRequest,
                             semanticsLabel: 'Xem trước nhân vật 3D',
                           ),
                         ),
+                      ),
+                    ),
+                    FilledButton.tonalIcon(
+                      key: const Key('customize-try-motion'),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 48),
+                        visualDensity: VisualDensity.standard,
+                      ),
+                      onPressed: reducedMotion
+                          ? null
+                          : () => setState(() {
+                              _motionRequest = (
+                                id: nextClipId,
+                                serial: motionSerial + 1,
+                              );
+                            }),
+                      icon: const Icon(Icons.music_note),
+                      label: Semantics(
+                        label: 'Thử điệu nhảy: $nextClipLabel',
+                        excludeSemantics: true,
+                        child: const Text('Thử điệu nhảy'),
                       ),
                     ),
                     if (_tabs case final TabController tabs)

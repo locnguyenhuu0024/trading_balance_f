@@ -7,6 +7,7 @@ import '../domain/avatar_colors.dart';
 import '../domain/avatar_display.dart';
 import '../domain/avatar_model.dart';
 import '../domain/avatar_mood.dart';
+import '../domain/avatar_motion.dart';
 import 'avatar_renderer_native.dart'
     if (dart.library.js_interop) 'avatar_renderer_web.dart';
 
@@ -41,6 +42,8 @@ abstract class AvatarRenderer {
   void setColors(AvatarColors colors);
   void setOutfit(List<String> itemIds);
   void setFraming(AvatarFraming framing);
+  void setMotionLevel(AvatarMotionLevel level);
+  void playMotion(String id);
   void setPaused(bool paused);
   void setReducedMotion(bool reducedMotion);
   void sendPointer(String phase, double x, double y, int tMs);
@@ -56,6 +59,8 @@ final avatarRendererFactoryProvider = Provider<AvatarRendererFactory>(
 
 String encodeAvatarMessage(Map<String, Object?> message) =>
     jsonEncode({...message, 'v': 1});
+
+bool isFatalAvatarError(String code) => code != 'outfit' && code != 'motion';
 
 AvatarEvent? decodeAvatarEvent(Object? raw) {
   final Object? message;
@@ -82,6 +87,7 @@ AvatarEvent? decodeAvatarEvent(Object? raw) {
           'pettingEnd',
           'poke',
           'swipe',
+          'doubleTap',
         }.contains(kind) =>
       AvatarInteraction(kind),
     _ => null,

@@ -9,13 +9,100 @@ import 'package:trading_balance_f/features/avatar/domain/avatar_colors.dart';
 import 'package:trading_balance_f/features/avatar/domain/avatar_display.dart';
 import 'package:trading_balance_f/features/avatar/domain/avatar_model.dart';
 import 'package:trading_balance_f/features/avatar/domain/avatar_mood.dart';
+import 'package:trading_balance_f/features/avatar/domain/avatar_motion.dart';
 import 'package:trading_balance_f/features/avatar/presentation/avatar_renderer.dart';
+import 'package:trading_balance_f/features/avatar/presentation/avatar_view.dart';
 import 'package:trading_balance_f/features/avatar/presentation/floating_avatar.dart';
 
 const avatarFakeKey = Key('avatar-fake');
 const _frameKey = Key('avatar-frame');
 
 void main() {
+  testWidgets('RED-162 a motion error preserves the loaded view', (
+    tester,
+  ) async {
+    final renderer = FakeAvatarRenderer();
+    await _mount(tester, renderer);
+    renderer.emit(const AvatarModelLoaded());
+    await tester.pump();
+    renderer.emit(const AvatarError('motion', 'clip unavailable'));
+    await tester.pump();
+    expect(find.byKey(avatarFakeKey), findsOneWidget);
+  });
+
+  test('GREEN-162 decodes double taps and ignores motion telemetry', () {
+    expect(
+      decodeAvatarEvent({'v': 1, 'type': 'interaction', 'kind': 'doubleTap'}),
+      isA<AvatarInteraction>().having(
+        (event) => event.kind,
+        'kind',
+        'doubleTap',
+      ),
+    );
+    expect(
+      decodeAvatarEvent({'v': 1, 'type': 'motion', 'id': 'dance'}),
+      isNull,
+    );
+  });
+
+  testWidgets('GREEN-162 sends motion levels and one-shot requests', (
+    tester,
+  ) async {
+    final renderer = FakeAvatarRenderer();
+    Future<void> show(
+      AvatarMotionLevel level, {
+      ({String id, int serial})? request,
+    }) => tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          avatarRendererFactoryProvider.overrideWithValue((_) => renderer),
+        ],
+        child: MaterialApp(
+          home: AvatarView(
+            model: avatarModelById(null),
+            mood: AvatarMood.neutral,
+            colors: AvatarColors.empty,
+            semanticsLabel: 'Avatar',
+            motionLevel: level,
+            motionRequest: request,
+          ),
+        ),
+      ),
+    );
+    const dance = (id: 'dance', serial: 1);
+    await show(AvatarMotionLevel.still);
+    expect(renderer.motionLevels, [AvatarMotionLevel.still]);
+    await show(AvatarMotionLevel.still, request: dance);
+    renderer.emit(const AvatarReady());
+    await tester.pump();
+    expect(renderer.playedMotions, isEmpty);
+    expect(renderer.motionLevels, [AvatarMotionLevel.still]);
+
+    renderer.emit(const AvatarModelLoaded());
+    await tester.pump();
+    expect(renderer.playedMotions, ['dance']);
+    await show(AvatarMotionLevel.lively, request: (id: 'wave', serial: 1));
+    expect(renderer.motionLevels, [
+      AvatarMotionLevel.still,
+      AvatarMotionLevel.lively,
+    ]);
+    expect(renderer.playedMotions, ['dance']);
+
+    await show(AvatarMotionLevel.lively);
+    await show(AvatarMotionLevel.lively, request: dance);
+    expect(renderer.playedMotions, ['dance']);
+
+    await show(AvatarMotionLevel.lively, request: (id: 'dance', serial: 2));
+    expect(renderer.playedMotions, ['dance', 'dance']);
+    renderer.emit(const AvatarModelLoaded());
+    await tester.pumpAndSettle();
+    expect(renderer.playedMotions, ['dance', 'dance']);
+    expect(renderer.motionLevels, [
+      AvatarMotionLevel.still,
+      AvatarMotionLevel.lively,
+    ]);
+  });
+
   testWidgets('RED-158 resizing a dragged avatar fits and clamps it', (
     tester,
   ) async {
@@ -432,6 +519,8 @@ class FakeAvatarRenderer implements AvatarRenderer {
   final framings = <AvatarFraming>[];
   final pauses = <bool>[];
   final motion = <bool>[];
+  final motionLevels = <AvatarMotionLevel>[];
+  final playedMotions = <String>[];
   final pointers = <({String phase, Offset position, int timeMs})>[];
   bool disposed = false;
 
@@ -454,6 +543,12 @@ class FakeAvatarRenderer implements AvatarRenderer {
 
   @override
   void setFraming(AvatarFraming framing) => framings.add(framing);
+
+  @override
+  void setMotionLevel(AvatarMotionLevel level) => motionLevels.add(level);
+
+  @override
+  void playMotion(String id) => playedMotions.add(id);
 
   @override
   void setPaused(bool paused) => pauses.add(paused);

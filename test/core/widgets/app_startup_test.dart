@@ -13,6 +13,7 @@ import 'package:trading_balance_f/core/widgets/app_startup.dart';
 import 'package:trading_balance_f/features/avatar/domain/avatar_colors.dart';
 import 'package:trading_balance_f/features/avatar/domain/avatar_display.dart';
 import 'package:trading_balance_f/features/avatar/domain/avatar_model.dart';
+import 'package:trading_balance_f/features/avatar/domain/avatar_motion.dart';
 import 'package:trading_balance_f/features/avatar/domain/avatar_outfit.dart';
 import 'package:trading_balance_f/main.dart' as app;
 import 'package:trading_balance_f/features/portfolio/presentation/portfolio_screen.dart'
@@ -34,6 +35,7 @@ class _StartupStorage extends SecureStorageHelper {
     this.failAvatarColorsRead = false,
     this.failAvatarOutfitsRead = false,
     this.failAvatarFramingRead = false,
+    this.failAvatarMotionRead = false,
     this.failAvatarScaleRead = false,
   }) : super(const FlutterSecureStorage());
 
@@ -49,12 +51,19 @@ class _StartupStorage extends SecureStorageHelper {
   final bool failAvatarColorsRead;
   final bool failAvatarOutfitsRead;
   final bool failAvatarFramingRead;
+  final bool failAvatarMotionRead;
   final bool failAvatarScaleRead;
 
   @override
   Future<String?> getAvatarFraming() async {
     if (failAvatarFramingRead) throw StateError('unreadable avatar framing');
     return 'half';
+  }
+
+  @override
+  Future<String?> getAvatarMotion() async {
+    if (failAvatarMotionRead) throw StateError('unreadable avatar motion');
+    return 'lively';
   }
 
   @override
@@ -134,6 +143,58 @@ class _StartupStorage extends SecureStorageHelper {
 }
 
 void main() {
+  test('RED-162 motion read failure leaves other preferences intact', () async {
+    final storage = _StartupStorage(failAvatarMotionRead: true);
+    addTearDown(storage.dispose);
+    final startup = await app.initializeAppStartup(
+      isWeb: false,
+      createNativeStorage: () => storage,
+      initializeTimeZone: () {},
+      retireLegacyBackgroundService: () async {},
+    );
+    expect(startup.avatarMotionLevel, AvatarMotionLevel.moderate);
+    expect(startup.avatarFraming, AvatarFraming.half);
+    expect(startup.avatarScalePercent, 130);
+  });
+
+  for (final isWeb in [false, true]) {
+    testWidgets(
+      'GREEN-162 restores saved motion into the provider on ${isWeb ? 'web' : 'native'}',
+      (tester) async {
+        if (isWeb) {
+          SharedPreferences.setMockInitialValues({});
+        } else {
+          FlutterSecureStorage.setMockInitialValues({});
+          addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
+        }
+        Future<app.AppStartupData> start() => app.initializeAppStartup(
+          isWeb: isWeb,
+          initializeTimeZone: () {},
+          retireLegacyBackgroundService: () async {},
+        );
+        final first = await start();
+        addTearDown(first.secureStorage.dispose);
+        expect(first.avatarMotionLevel, AvatarMotionLevel.moderate);
+        await first.secureStorage.saveAvatarMotion('still');
+
+        final restored = await start();
+        addTearDown(restored.secureStorage.dispose);
+        expect(restored.avatarMotionLevel, AvatarMotionLevel.still);
+        await tester.pumpWidget(
+          app.buildInitializedApp(
+            restored,
+            home: Consumer(
+              builder: (_, ref, _) =>
+                  Text(ref.watch(avatarMotionLevelProvider).wireName),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('still'), findsOneWidget);
+      },
+    );
+  }
+
   test('RED-158 avatar preference read failures are isolated', () async {
     for (final (failFraming, failScale) in [
       (true, false),

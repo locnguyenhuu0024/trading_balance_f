@@ -6,6 +6,7 @@ import '../domain/avatar_colors.dart';
 import '../domain/avatar_display.dart';
 import '../domain/avatar_model.dart';
 import '../domain/avatar_mood.dart';
+import '../domain/avatar_motion.dart';
 import 'avatar_view.dart';
 
 class FloatingAvatar extends StatefulWidget {
@@ -16,6 +17,7 @@ class FloatingAvatar extends StatefulWidget {
     this.colors = AvatarColors.empty,
     this.outfit = const [],
     this.framing = AvatarFraming.full,
+    this.motionLevel = AvatarMotionLevel.moderate,
     this.scalePercent = AvatarScale.defaultPercent,
   });
 
@@ -24,6 +26,7 @@ class FloatingAvatar extends StatefulWidget {
   final AvatarColors colors;
   final List<String> outfit;
   final AvatarFraming framing;
+  final AvatarMotionLevel motionLevel;
   final int scalePercent;
 
   @override
@@ -93,6 +96,7 @@ class _FloatingAvatarState extends State<FloatingAvatar> {
                 colors: widget.colors,
                 outfit: widget.outfit,
                 framing: widget.framing,
+                motionLevel: widget.motionLevel,
                 semanticsLabel: 'Nhân vật 3D',
                 onDragStart: () => _dragOrigin = position,
                 onDragUpdate: (details) {

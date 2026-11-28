@@ -9,6 +9,7 @@ import 'package:trading_balance_f/features/avatar/domain/avatar_colors.dart';
 import 'package:trading_balance_f/features/avatar/domain/avatar_display.dart';
 import 'package:trading_balance_f/features/avatar/domain/avatar_model.dart';
 import 'package:trading_balance_f/features/avatar/domain/avatar_mood.dart';
+import 'package:trading_balance_f/features/avatar/domain/avatar_motion.dart';
 import 'package:trading_balance_f/features/avatar/domain/avatar_outfit.dart';
 import 'package:trading_balance_f/features/avatar/presentation/avatar_renderer.dart';
 import 'package:trading_balance_f/features/market/presentation/providers/market_provider.dart';
@@ -28,6 +29,28 @@ const _sixPercent = OkxAccountData(
 );
 
 void main() {
+  testWidgets('GREEN-162 home passes the restored motion level and updates', (
+    tester,
+  ) async {
+    final renderer = FakeAvatarRenderer();
+    final container = await _mountPortfolio(
+      tester,
+      load: () async => _sixPercent,
+      factory: (_) => renderer,
+      motionLevel: AvatarMotionLevel.lively,
+    );
+    expect(renderer.motionLevels, [AvatarMotionLevel.lively]);
+
+    container.read(avatarMotionLevelProvider.notifier).state =
+        AvatarMotionLevel.still;
+    await tester.pump();
+    expect(renderer.motionLevels, [
+      AvatarMotionLevel.lively,
+      AvatarMotionLevel.still,
+    ]);
+    expect(renderer.disposed, isFalse);
+  });
+
   testWidgets('GREEN-158 home resizes live from both display providers', (
     tester,
   ) async {
@@ -314,6 +337,7 @@ Future<ProviderContainer> _mountPortfolio(
   required AvatarRendererFactory factory,
   bool enabled = true,
   bool hidden = false,
+  AvatarMotionLevel motionLevel = AvatarMotionLevel.moderate,
   Map<String, AvatarColors> colors = const {},
   Map<String, List<String>> outfits = const {},
 }) async {
@@ -336,6 +360,7 @@ Future<ProviderContainer> _mountPortfolio(
         hideBalanceProvider.overrideWith((ref) => hidden),
         avatarEnabledProvider.overrideWith((ref) => enabled),
         avatarColorsProvider.overrideWith((ref) => colors),
+        avatarMotionLevelProvider.overrideWith((ref) => motionLevel),
         avatarOutfitsProvider.overrideWith((ref) => outfits),
         avatarRendererFactoryProvider.overrideWithValue(factory),
       ],
