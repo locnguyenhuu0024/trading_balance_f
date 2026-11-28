@@ -66,3 +66,7 @@ Bundled as `donut-chan.vrm` and `donut-chan.png`.
 Kana Fuyuko. Public Domain.
 
 [Original Donut-Chan model, BOOTH item 5975245](https://booth.pm/en/items/5975245)
+
+## Motions
+
+The eight VRMA motion clips were authored for this app and are distributed under the same license as the app code.

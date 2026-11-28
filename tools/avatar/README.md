@@ -14,6 +14,21 @@ The motion wire contract accepts `{"v":1,"type":"setMotionLevel","level":"modera
 
 The body classifier emits the interaction kind `doubleTap` for a second nearby body tap. T161 wires clip playback and emits `{"v":1,"type":"motion","state":"started","id":"dance"}`, with states `started`, `finished`, and `cancelled`. Motion failures use the non-fatal error code `motion`.
 
+### Authoring the motion clips
+
+Use Blender 4.2 or newer with the VRM add-on enabled in Blender's preferences. Run these commands from the repository root on macOS.
+
+```sh
+/Applications/Blender.app/Contents/MacOS/Blender --background \
+  --python tools/avatar/motions/author_clips.py -- \
+  --model assets/avatar/pixiv-sample.vrm --out tools/avatar/motions
+REQUIRE_MOTIONS=1 node --test tools/avatar/test/motions.test.js
+```
+
+The script prints the size of each exported clip. Run the export twice with the same Blender and add-on versions and compare the file hashes. Render and review a peak pose from each clip before integration. The Node test checks the VRMA format, humanoid tracks, durations, and size budgets. Without `REQUIRE_MOTIONS=1`, it skips missing files and still validates available clips.
+
+### Rebuilding the avatar bundle
+
 The bundle pins three.js `0.187.0`, `@pixiv/three-vrm` `3.5.5`, and esbuild `0.25.10`. Rebuilding requires Node.js 20 or newer and Python 3. The tests use Node.js 20.6 or newer to resolve Three from the staging directory. Texture optimization uses macOS `sips`.
 
 With a staged dependency directory `DEPS` containing `node_modules`, `Twist.vrm`, and `Donut-Chan.vrm`, run from the repository root.
