@@ -435,3 +435,33 @@ Motions are VRMA clips (D-049), self-authored in Blender because the free VRoid 
 
 ### Risks
 Hand-keyed clips look stylised (human approval needed, replaceable later); horizontal clipping at narrow aspect; +~0.6 MB bundle parse; duplicated three-vrm-core inside three-vrm-animation; Blender headless export operator behaviour.
+
+## Revision 6.1 — dance redesign (2026-11-28)
+
+Status: APPROVED. Decisions CD-27, CD-28. Single material workstream (clip authoring); runtime and Flutter unchanged.
+
+### User report (2026-11-28)
+The dance looks wrong: both arms go up, both legs lift, and the body sways side to side.
+
+### Observed facts (`author_clips.py` `dance_step`)
+| ID | Observation |
+|---|---|
+| OBS-257 | Every beat rotates **both** upper legs (x −7°, z ±8–16°) and bends **both** knees (2–22°) with no hips drop, so both feet leave the floor (nothing keeps feet planted). |
+| OBS-258 | `hips` roll ±6° per beat swings the whole body, including both legs, around the hips; spine/chest counter-roll exaggerates the side-to-side sway. |
+| OBS-259 | Upper arms swing ±34° forward/back while abducted ~45° from the body, so both arms read as raised near shoulder height. |
+
+### Requirements
+- REQ-244 (dance redesign, same id `dance`, 6 s ± 20 %): a grounded "step-touch groove" at ~100 BPM (beat 0.6 s):
+  - Feet stay on the floor: at every half-frame at least one foot is within 0.01 m of its rest height and neither foot rises more than 0.06 m (a step-touch lifts only one foot at a time).
+  - Knee bounce on each beat: both knees bend ≤ 20° with the hips lowered so the planted foot stays on the floor (computed, not hand-guessed).
+  - Side step: one leg at a time abducts ≤ 12°, then returns; no hips roll beyond ±3°; torso twist (yaw) ≤ ±15°, head nod ≤ 6°.
+  - Arms: elbows bent 70–100°, forearms in front of the body, alternating low swing; upper arms stay within 45° of the rest (arms-down) pose; wrists never above the shoulders.
+  - Ends in the arms-down rest, facing front.
+- REQ-245 (script guards): `author_clips.py` computes the hips Y offset per frame for the dance from foot positions (foot-plant pass) and fails the export if the feet or wrist rules above are violated; other clips unchanged and byte-identical.
+
+### Acceptance criteria
+- AC-243: Blender export exit 0, two runs identical, strict validation 9/9; the 7 other clips byte-identical to the T160 output.
+- AC-244: coordinator Chromium frame strip of the new dance on Pixiv and Donut (and in the app on the iOS simulator): feet planted, arms low and bent, no side-to-side whole-body sway; user approves.
+
+### Decisions
+CD-27: keep feet planted by a computed hips drop (foot-plant pass) instead of hand-keyed hips offsets. CD-28: only `dance.vrma` and the script change; the runtime bundle is rebuilt only to inline the new clip.

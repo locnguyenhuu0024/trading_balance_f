@@ -179,7 +179,8 @@ Default off. Rollback: revert feature files; user removes pubspec entries.
 |---|---|---|
 | 1.1 | Executor-facing file names aligned to dispatcher allowlist; `web: ^0.5.1`; offline deps cache pre-staged by coordinator for T146 (downloads authorized by plan approval) | Execution-time constraints; no scope/requirement change. Approved revision 1 remains the governing plan. |
 | 5.0 | Revision 5 added (full-body framing, size slider) — APPROVED 2026-11-27 | User request 2026-11-27 |
-| 6.0 | Revision 6 (VRMA dances and gestures, motion level setting) — APPROVED 2026-11-28; T159–T162 PASS | User request 2026-11-28 |
+| 6.0 | Revision 6 (VRMA dances and gestures, motion level setting) — APPROVED 2026-11-28; T159–T162 PASS |
+| 6.1 | Revision 6.1 (dance redesign) — APPROVED 2026-11-28 | User report 2026-11-28 | User request 2026-11-28 |
 | 4.0 | Revision 4 added (outfit mixing; supersedes 3.1 plan) — READY_FOR_APPROVAL | User request 2026-11-24 |
 | 3.1 | Revision 3.1 added (Donut part mapping, initial colours) — READY_FOR_APPROVAL | T152 device findings |
 | 3.0 | Revision 3 added (colour customization) — READY_FOR_APPROVAL | User request 2026-11-24 |
@@ -362,3 +363,20 @@ T159: RED/GREEN node tests. T160: validation test, Blender peak-frame renders re
 
 ### Risks
 Clip quality is subjective → user reviews renders after T160 before T161 starts; bounds guard may dampen big arm moves; bundle +~0.6 MB.
+
+## Revision 6.1 — dance redesign (2026-11-28)
+
+Plan ID: PLAN-20261128-pnl-avatar-3d-r6b
+Status: APPROVED (user, 2026-11-28)
+Implements: REQ-244, REQ-245; AC-243, AC-244. Decisions CD-27, CD-28.
+
+### Planning workstreams
+Fan-out Required: NO (one material workstream: clip authoring in `tools/avatar/motions/author_clips.py`; runtime/Flutter contracts unchanged). Coordinator diagnosis from the script keys (OBS-257..259).
+
+### Tasks
+| Task | REQ/AC | Depends | Class | Route |
+|---|---|---|---|---|
+| T163 grounded dance choreography + foot-plant pass; regenerate `dance.vrma`; rebuild bundle | REQ-244, REQ-245; AC-243, AC-244 | T162 | E4 | gpt-6.2-sol / high |
+
+### Verification
+Coordinator runs Blender twice, strict validation, byte-identity of the other 7 clips, reproducible bundle and node tests, Chromium frame strip on both models sent to the user, iOS simulator double-tap check; Flutter suite unaffected (no Dart change).
