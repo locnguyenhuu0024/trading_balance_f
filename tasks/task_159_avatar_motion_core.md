@@ -1,6 +1,6 @@
 # Task 159 — Avatar runtime: motion scheduler, double-tap, protocol, blend (pure modules)
 
-Status: READY
+Status: PASS
 Agent Role: implementation_executor
 Executor Class: E3
 Target Model: gpt-6.2-sol
@@ -55,4 +55,13 @@ Before implementation: scheduler idle at moderate in [20,30] s, never at still, 
 `DEPS_NODE_MODULES=/private/tmp/claude-501/-Users-locnguyen-projects-trading-balance-f/02dda968-4471-429d-89b5-19ee52747604/scratchpad/avatar-deps/node_modules NODE_OPTIONS="--import /private/tmp/claude-501/-Users-locnguyen-projects-trading-balance-f/02dda968-4471-429d-89b5-19ee52747604/scratchpad/deps-hook.mjs" node --test tools/avatar/test/` all pass (existing tests unchanged).
 ### Task Buildability Gate
 Command: `node --check` on every changed/new `tools/avatar/src/*.js` and `python3 tools/avatar/build.py --deps "$DEPS"` producing a byte-identical `assets/avatar/avatar.bundle.js` (new modules are not imported by `main.js` yet).
-Result: pending
+Result: PASS with coordinator amendment (see §12)
+
+## 12. Coordinator Audit
+
+Attempt `9e106512…` (1 attempt). Executor status BLOCKED only on the byte-identity gate. Scope: exact allowlist, no unexpected paths, bundle untouched.
+Contract defect (coordinator): `gesture.js` and `protocol.js` are already bundled, so the required changes cannot keep the bundle byte-identical. Amended gate: build succeeds from the changed sources (coordinator temp copy: exit 0, 789,012 bytes) and the checked-in bundle stays unchanged; T161 rebuilds and commits the bundle (its allowlist has it). Until T161 the committed bundle predates these sources; nothing ships in between.
+Review: `motion.js` catalogue/pools per §6.1; scheduler: reduced motion stops and drops requests, still keeps only `try` clips, busy pushes timers back and holds requests, 8 s/45 s/90 s cooldowns, one strong clip per mood change (held until the 90 s window passes), first update does not fire a mood clip. `gesture.js` second nearby body tap → `doubleTap` bypassing debounce, triple tap swallowed, head unchanged. `protocol.js` accepts `setMotionLevel`/`playMotion` with exact field counts. `blend.js` w = 0 exact copy, shortest-arc slerp, hips clamp.
+Host evidence: RED-159 on base sources (temp copy + new tests) 6 fail / 8 pass; full suite on base 14 fail; GREEN full suite 86/86; `node --check` all sources.
+Dispatch route: UNVERIFIABLE (explicit gpt-6.2-sol / medium). Buildability: PASS (amended).
+Verdict: PASS

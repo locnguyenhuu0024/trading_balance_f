@@ -115,3 +115,30 @@ test('RED-157 / GREEN-157 rejects invalid setFraming payloads', () => {
     assert.equal(parse(JSON.stringify(msg)).ok, false);
   }
 });
+
+test('RED-159 / GREEN-159 accepts each motion level and clip in native JSON and web objects', () => {
+  for (const msg of [
+    ...['still', 'moderate', 'lively'].map((level) => ({v: 1, type: 'setMotionLevel', level})),
+    ...['cheer', 'dance', 'clap', 'wave', 'stretch', 'think', 'shrug', 'headInHands']
+      .map((id) => ({v: 1, type: 'playMotion', id})),
+  ]) {
+    assert.deepEqual(parse(msg), {ok: true, msg});
+    assert.deepEqual(parse(JSON.stringify(msg)), {ok: true, msg});
+  }
+});
+
+test('GREEN-159 motion messages reject missing, invalid, or extra fields', () => {
+  for (const fields of [
+    {type: 'setMotionLevel'},
+    {type: 'setMotionLevel', level: 'fast'},
+    {type: 'setMotionLevel', level: 'still', extra: true},
+    {type: 'playMotion'},
+    {type: 'playMotion', id: 'constructor'},
+    {type: 'playMotion', id: ['dance']},
+    {type: 'playMotion', id: 'dance', extra: true},
+  ]) {
+    const msg = {v: 1, ...fields};
+    assert.equal(parse(msg).ok, false);
+    assert.equal(parse(JSON.stringify(msg)).ok, false);
+  }
+});

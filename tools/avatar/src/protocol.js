@@ -1,6 +1,7 @@
 import {FRAMING_MODES} from './framing.js';
 import {DONORS, ITEMS} from './items.js';
 import {MOODS} from './mood.js';
+import {CLIPS, LEVELS} from './motion.js';
 import {PARTS} from './recolor.js';
 
 const moods = Object.keys(MOODS);
@@ -57,6 +58,15 @@ export function parse(raw) {
     }
     case 'setReducedMotion':
       valid = typeof msg.on === 'boolean';
+      fieldCount = 1;
+      break;
+    case 'setMotionLevel':
+      valid = Object.prototype.propertyIsEnumerable.call(msg, 'level') && LEVELS.includes(msg.level);
+      fieldCount = 1;
+      break;
+    case 'playMotion':
+      valid = Object.prototype.propertyIsEnumerable.call(msg, 'id') &&
+        typeof msg.id === 'string' && Object.prototype.hasOwnProperty.call(CLIPS, msg.id);
       fieldCount = 1;
       break;
     case 'pointer':

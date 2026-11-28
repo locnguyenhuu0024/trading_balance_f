@@ -4,6 +4,8 @@ const STROKE_MS = 1500;
 const STROKE_LEG = 12;
 const PETTING_IDLE_MS = 600;
 const DEBOUNCE_MS = 150;
+const DOUBLE_TAP_MS = 350;
+const DOUBLE_TAP_DISTANCE = 30;
 
 export function createClassifier({now = () => performance.now()} = {}) {
   let start;
@@ -14,11 +16,24 @@ export function createClassifier({now = () => performance.now()} = {}) {
   let lastStroke;
   let petting = false;
   let lastEmission = -Infinity;
+  let lastBodyTap;
 
   function emit(kind, time) {
-    if (time - lastEmission < DEBOUNCE_MS) return;
+    if (kind !== 'doubleTap' && time - lastEmission < DEBOUNCE_MS) return;
     lastEmission = time;
     return kind;
+  }
+
+  function bodyTap(x, y, t, time) {
+    const previous = lastBodyTap;
+    const nearby = previous && t - previous.t <= DOUBLE_TAP_MS &&
+      Math.hypot(x - previous.x, y - previous.y) <= DOUBLE_TAP_DISTANCE;
+    if (nearby && previous.paired) {
+      lastBodyTap = undefined;
+      return;
+    }
+    lastBodyTap = {x, y, t, paired: Boolean(nearby)};
+    return emit(nearby ? 'doubleTap' : 'poke', time);
   }
 
   function tick() {
@@ -79,7 +94,7 @@ export function createClassifier({now = () => performance.now()} = {}) {
     if (expired || strokeEvent) return expired ?? strokeEvent;
     if (t - origin.t < TAP_MS && travel < TAP_TRAVEL) {
       if (origin.region === 'head') return emit('pat', time);
-      if (origin.region === 'body') return emit('poke', time);
+      if (origin.region === 'body') return bodyTap(x, y, t, time);
     }
     if (origin.region !== 'head' && Math.abs(dx) > 24 && Math.abs(dx) > 1.5 * Math.abs(dy)) {
       return emit('swipe', time);

@@ -71,3 +71,25 @@ test('cancel discards a tap and interactions are debounced for 150 ms', () => {
   sample('down', 0, 0, 189);
   assert.equal(sample('up', 0, 0, 190), 'pat');
 });
+
+test('RED-159 / GREEN-159 a second nearby body tap bypasses debounce', () => {
+  const {sample} = fixture();
+  sample('down', 0, 0, 0, 'body');
+  assert.equal(sample('up', 0, 0, 30, 'body'), 'poke');
+  sample('down', 5, 0, 70, 'body');
+  assert.equal(sample('up', 5, 0, 100, 'body'), 'doubleTap');
+});
+
+test('GREEN-159 body tap pairs use inclusive up-time and distance limits and reset', () => {
+  const {sample} = fixture();
+  function tap(x, y, up) {
+    sample('down', x, y, up - 20, 'body');
+    return sample('up', x, y, up, 'body');
+  }
+  assert.equal(tap(0, 0, 20), 'poke');
+  assert.equal(tap(18, 24, 370), 'doubleTap');
+  assert.equal(tap(18, 24, 570), undefined);
+  assert.equal(tap(18, 24, 720), 'poke');
+  assert.equal(tap(49, 24, 900), 'poke');
+  assert.equal(tap(49, 24, 1251), 'poke');
+});

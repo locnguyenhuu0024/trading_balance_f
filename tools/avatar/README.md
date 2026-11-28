@@ -10,6 +10,10 @@ Send `{"v":1,"type":"setOutfit","items":["donut-chan:outfit","donut-chan:shoes",
 
 Web fetches the bundled donor when an outfit is first requested. On native, send `{"v":1,"type":"loadDonorChunk","model":"donut-chan","i":0,"n":1,"b64":"..."}` for each chunk of the donor VRM. Use zero-based indices, a consistent total chunk count, and independently encoded base64 chunks. Send the donor once per page. The page buffers early chunks until the base model is ready. Donor errors are reported with `{"v":1,"type":"error","code":"outfit","message":"..."}`, and the base avatar continues rendering.
 
+The motion wire contract accepts `{"v":1,"type":"setMotionLevel","level":"moderate"}` and `{"v":1,"type":"playMotion","id":"dance"}`. Levels are `still`, `moderate` (default), and `lively`. Clip IDs are `cheer`, `dance`, `clap`, `wave`, `stretch`, `think`, `shrug`, and `headInHands`. At `still`, only an explicit try request can play a clip. Reduced motion suppresses all clips.
+
+The body classifier emits the interaction kind `doubleTap` for a second nearby body tap. T161 wires clip playback and emits `{"v":1,"type":"motion","state":"started","id":"dance"}`, with states `started`, `finished`, and `cancelled`. Motion failures use the non-fatal error code `motion`.
+
 The bundle pins three.js `0.187.0`, `@pixiv/three-vrm` `3.5.5`, and esbuild `0.25.10`. Rebuilding requires Node.js 20 or newer and Python 3. The tests use Node.js 20.6 or newer to resolve Three from the staging directory. Texture optimization uses macOS `sips`.
 
 With a staged dependency directory `DEPS` containing `node_modules`, `Twist.vrm`, and `Donut-Chan.vrm`, run from the repository root.
