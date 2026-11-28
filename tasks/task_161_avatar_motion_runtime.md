@@ -52,3 +52,14 @@ Node tests all pass; two builds byte-identical; coordinator Chromium harness: ea
 ### Task Buildability Gate
 Command: `python3 tools/avatar/build.py --deps "$DEPS"` twice (same SHA-256) + `node --test`.
 Result: pending
+
+## 13. Remediation R01 (coordinator audit attempt 1 → REWORK)
+
+Attempt `45004fca…` committed as the starting point. Executor evidence: two builds identical (SHA-256 8fcdc1f4…), node 95/95, still-level frames pixel-identical to base, double-tap/reduced-motion/non-fatal errors PASS; 48/48 full-body cases PASS; 46 half-body cases cancelled by the guard.
+Root cause is a coordinator contract defect: §6.3 fixed the side check at aspect 0.5, but the app boxes are half 160×220 (aspect 0.727) and full 150×300 (0.5); at 0.5 even the half-body rest wrists are outside.
+- AUD-161-1 (Must): the side check uses the live camera half-width (`camera.right`) minus a 0.05 m hand margin instead of `halfHeight * 0.5`; the top check keeps `+0.08`. Guard variants are cached per framing and live half-width (rounded to 1e-3); a resize clears the cache entries of the old width only when a clip next starts (no re-guard mid-clip).
+- AUD-161-2 (Nit, accepted): dress/hair silhouette beyond the joint margin at the sides is acceptable.
+Nothing else.
+Allowed write files (exact): `tools/avatar/src/main.js`, `assets/avatar/avatar.bundle.js`.
+RED-161-R01: record `grep -n "halfHeight \* 0.5" tools/avatar/src/main.js` (matches) before editing.
+GREEN-161-R01: two identical builds, node tests; coordinator Chromium matrix with half at 160×220 and full at 150×300 (plus a wide 1:1 case) — all clips play with no top crop and hands inside.
