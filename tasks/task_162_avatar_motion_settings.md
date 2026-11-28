@@ -49,3 +49,11 @@ Same files plus `test/features/settings/settings_avatar_customize_page_test.dart
 ### Task Buildability Gate
 Command: `flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings && flutter build web --no-pub`; coordinator also builds apk debug and iOS simulator and walks through levels, double-tap, try button, reduced motion, relaunch.
 Result: pending
+
+## 13. Remediation R01 (coordinator audit attempt 1 → REWORK)
+
+Attempt `5b140893…` committed as the starting point. Host evidence: analyze No issues; V4 791 pass / 1 fail. Product code reviewed and accepted (domain, storage, renderers, non-fatal `motion`, `doubleTap`, AvatarView change-only sends and queued request, settings row with rollback and reduced-motion hint, try button cycling clips).
+AUD-162-1 (Must; test defect, same as AUD-154-1) in "GREEN-162 tries each clip in order without a dirty change": "A SemanticsHandle was active at the end of the test" — `addTearDown(semantics.dispose)` runs after Flutter's end-of-test check. Remove it and call `semantics.dispose();` as the last statement of that test body. Nothing else.
+Allowed write files (exact): `test/features/settings/settings_avatar_customize_page_test.dart`.
+RED-162-R01: record `grep -n "addTearDown(semantics.dispose)" test/features/settings/settings_avatar_customize_page_test.dart` (matches) before editing.
+GREEN-162-R01: coordinator reruns GREEN-162 and V4 on host.
