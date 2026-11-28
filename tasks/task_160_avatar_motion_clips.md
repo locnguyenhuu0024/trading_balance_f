@@ -47,3 +47,16 @@ After the coordinator Blender run: same command with `REQUIRE_MOTIONS=1` passes;
 ### Task Buildability Gate
 Command: Blender headless run exits 0 and writes 8 files; validation test passes; running the script twice gives byte-identical files.
 Result: pending
+
+## 13. Remediation R01 (coordinator audit attempt 1 → REWORK)
+
+Attempt `73268ecb…` committed as the starting point with the coordinator-generated clips. Host evidence: VRM add-on installed (user-approved), Blender run exit 0, 8 files, two runs byte-identical, wrist check passed; validation 7/9 (dance 124,164 B > 120 KB; total 628,184 B > 600 KB). Chromium review with three-vrm-animation 3.5.5 on pixiv (VRM1) and Donut (VRM0): retargeting is correct on both, but:
+- AUD-160-1 (Must): the clips' neutral is the T-pose. Clips start and end with arms horizontal, and arms a clip does not move stay horizontal (wave/think left arm, clap/shrug edges). The runtime rest has arms down (normalized upper arm z = ∓1.2 rad, lower arm z = ∓0.15 rad, left/right; `pose.js` VRM1 values). Define `REST = bilateral(leftUpperArm=(0, 0, -68.75), leftLowerArm=(0, 0, -8.6))`; every clip keys both upper and lower arms on every key (use REST values for an arm that is not gesturing), and the first and last keys of every channel are REST (non-arm bones neutral). Re-check each pose's arm values against the arms-down baseline so no pose shows a horizontal T-arm unless intended (cheer dips: arms low and bent; dance swings: below shoulder level).
+- AUD-160-2 (Must): dance turns the torso to 135° so the avatar faces away. Limit hips/chest yaw to ±40° and end facing front.
+- AUD-160-3 (Must): size budget. Export at 20 fps (`FPS = 20`) unless the budget is met otherwise; durations unchanged.
+- AUD-160-4 (Should): think — right hand under the chin, not covering the eye (lower the forearm, hand pitched up); headInHands — head and spine visibly bowed (head ≥ 25°, spine/chest forward) with hands at the sides of the head, face partly visible.
+- AUD-160-5 (Nit): README test command must use the ESM deps hook form from §9.
+Nothing else.
+Allowed write files (exact): `tools/avatar/motions/author_clips.py`, `tools/avatar/README.md`.
+RED-160-R01: record `grep -n "^FPS = 30\|dance_step(1, 135)" tools/avatar/motions/author_clips.py` (matches) before editing.
+GREEN-160-R01: coordinator reruns Blender (twice, byte-identical), strict validation 9/9, Chromium review of all clips on both models.
