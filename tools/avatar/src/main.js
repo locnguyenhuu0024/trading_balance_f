@@ -182,6 +182,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let armPose;
   let mixer;
   let clipCache;
+  let clipGuards;
   let motionLevel = 'moderate';
   let pendingMotion;
   let playingMotion;
@@ -422,6 +423,7 @@ document.addEventListener('DOMContentLoaded', () => {
       };
       mixer = new AnimationMixer(vrm.scene);
       clipCache = new Map();
+      clipGuards = new Map();
       const isVrm0 = vrm.meta?.metaVersion === '0';
       baseYaw = isVrm0 ? Math.PI : 0;
       boneSign = axisSign(isVrm0);
@@ -620,7 +622,7 @@ document.addEventListener('DOMContentLoaded', () => {
         clip.tracks.some((track) => !track.validate() || !track.values.every(Number.isFinite))) {
       throw new Error(`Motion ${id} has invalid humanoid tracks`);
     }
-    return {clip, rotations, hipsY, restY: normalizedRest.hips.position[1], variants: new Map()};
+    return {clip, rotations, hipsY, restY: normalizedRest.hips.position[1]};
   }
 
   function clipFits(clip, prepared) {
@@ -638,7 +640,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const sceneY = sceneRoot.position.y;
     const {y: sceneYaw, z: sceneRoll} = sceneRoot.rotation;
     const top = camera.position.y + camera.top;
-    const narrowHalfWidth = halfHeight * 0.5;
+    const handLimit = camera.right - 0.05;
     const span = bounds.headY - bounds.hipsY;
     const point = new Vector3();
     try {
@@ -659,7 +661,7 @@ document.addEventListener('DOMContentLoaded', () => {
         sceneRoot.updateMatrixWorld(true);
         for (const node of sampleNodes) {
           point.setFromMatrixPosition(node.matrixWorld);
-          if (point.y + 0.08 > top || (node !== bones.head && Math.abs(point.x) > narrowHalfWidth)) return false;
+          if (point.y + 0.08 > top || (node !== bones.head && Math.abs(point.x) > handLimit)) return false;
         }
       }
       return true;
@@ -674,10 +676,23 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function guardedClip(id, prepared) {
-    const {clip, rotations, variants} = prepared;
-    if (variants.has(appliedFraming)) return variants.get(appliedFraming);
+    const {clip, rotations} = prepared;
+    const widthKey = Math.round(camera.right * 1000);
+    let guard = clipGuards.get(appliedFraming);
+    // Replace stale variants at clip start, after the previous action has stopped.
+    if (guard?.widthKey !== widthKey) {
+      if (guard) {
+        for (const [original, variant] of guard.variants) {
+          if (variant && variant !== original) mixer.uncacheClip(variant);
+        }
+      }
+      guard = {widthKey, variants: new Map()};
+      clipGuards.set(appliedFraming, guard);
+    }
+    const {variants} = guard;
+    if (variants.has(clip)) return variants.get(clip);
     if (clipFits(clip, prepared)) {
-      variants.set(appliedFraming, clip);
+      variants.set(clip, clip);
       return clip;
     }
     const guarded = clip.clone();
@@ -696,12 +711,12 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
       if (clipFits(guarded, prepared)) {
-        variants.set(appliedFraming, guarded);
+        variants.set(clip, guarded);
         motionError(`Motion ${id} was adjusted to fit ${appliedFraming} framing`);
         return guarded;
       }
     }
-    variants.set(appliedFraming, null);
+    variants.set(clip, null);
     motionError(`Motion ${id} does not fit ${appliedFraming} framing`);
     return null;
   }
