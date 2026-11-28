@@ -16,13 +16,16 @@ The body classifier emits the interaction kind `doubleTap` for a second nearby b
 
 ### Authoring the motion clips
 
-Use Blender 4.2 or newer with the VRM add-on enabled in Blender's preferences. Run these commands from the repository root on macOS.
+Use Blender 4.2 or newer with the VRM add-on enabled in Blender's preferences. Run these commands from the repository root on macOS. Set `AVATAR_TEST_STAGING` to the staging directory containing `avatar-deps/node_modules` and `deps-hook.mjs`.
 
 ```sh
 /Applications/Blender.app/Contents/MacOS/Blender --background \
   --python tools/avatar/motions/author_clips.py -- \
   --model assets/avatar/pixiv-sample.vrm --out tools/avatar/motions
-REQUIRE_MOTIONS=1 node --test tools/avatar/test/motions.test.js
+AVATAR_TEST_STAGING=/path/to/staging-directory
+REQUIRE_MOTIONS=1 DEPS_NODE_MODULES="$AVATAR_TEST_STAGING/avatar-deps/node_modules" \
+  NODE_OPTIONS="--import $AVATAR_TEST_STAGING/deps-hook.mjs" \
+  node --test tools/avatar/test/motions.test.js
 ```
 
 The script prints the size of each exported clip. Run the export twice with the same Blender and add-on versions and compare the file hashes. Render and review a peak pose from each clip before integration. The Node test checks the VRMA format, humanoid tracks, durations, and size budgets. Without `REQUIRE_MOTIONS=1`, it skips missing files and still validates available clips.

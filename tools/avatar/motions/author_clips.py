@@ -11,12 +11,8 @@ import bpy
 from mathutils import Euler, Matrix, Vector
 
 
-FPS = 30
+FPS = 20
 NEUTRAL = (0, 0, 0)
-
-
-def keys(time, **rotations):
-    return [(time, bone, degrees) for bone, degrees in rotations.items()]
 
 
 def bilateral(**left):
@@ -27,8 +23,15 @@ def bilateral(**left):
     }
 
 
+REST = bilateral(leftUpperArm=(0, 0, -68.75), leftLowerArm=(0, 0, -8.6))
+
+
+def keys(time, **rotations):
+    return [(time, bone, degrees) for bone, degrees in (REST | rotations).items()]
+
+
 CHEER_DIP = bilateral(
-    leftUpperArm=(0, -15, -25), leftLowerArm=(0, -53, 23),
+    leftUpperArm=(0, -15, -57), leftLowerArm=(0, -53, 12),
     leftUpperLeg=(-14, 0, 4), leftLowerLeg=(25, 0, 0), leftFoot=(-11, 0, 0),
 )
 CHEER_PEAK = bilateral(
@@ -44,11 +47,10 @@ WAVE_IN = WAVE_ARM | {"rightLowerArm": (-44, 13, -81)}
 WAVE_OUT = WAVE_ARM | {"rightLowerArm": (-55, -7, -35)}
 WAVE_CENTER = WAVE_ARM | {"rightLowerArm": (-48, 5, -58)}
 
-STRETCH_PREP = bilateral(leftUpperArm=(0, 0, 15), leftLowerArm=(0, -55, 72), leftHand=(-12, 0, 0))
+STRETCH_PREP = bilateral(leftUpperArm=(0, 0, -25), leftLowerArm=(0, -55, 72), leftHand=(-12, 0, 0))
 STRETCH_ARMS = bilateral(leftUpperArm=(0, 0, 68), leftLowerArm=(0, -55, 72), leftHand=(-12, 0, 0))
 THINK_POSE = {
-    "rightUpperArm": (0, 22, 22), "rightLowerArm": (87, 19, -158), "rightHand": (30, 0, 0),
-    "leftUpperArm": (0, -8, -53), "leftLowerArm": (0, -18, 8),
+    "rightUpperArm": (0, 22, 22), "rightLowerArm": (87, 19, -168), "rightHand": (30, 2, 3),
     "head": (9, -5, -10),
 }
 SHRUG_POSE = bilateral(
@@ -56,7 +58,7 @@ SHRUG_POSE = bilateral(
     leftLowerArm=(127, -53, 79), leftHand=(29, 0, 0),
 )
 HEAD_IN_HANDS_POSE = bilateral(
-    leftUpperArm=(0, -24, -6), leftLowerArm=(120, -15, 149), leftHand=(55, 0, 0),
+    leftUpperArm=(0, -24, -6), leftLowerArm=(112, -12, 149), leftHand=(55, -30, -12),
 )
 
 
@@ -68,7 +70,7 @@ def dance_step(side, turn=0, closing=False):
         "chest": (0, turn / 6 - side * 9, -side * 5),
         "upperChest": (0, turn / 18, 0),
         "head": (-4 if closing else 0, side * 8, side * 7),
-        "leftUpperArm": (0, -side * 34, 26 if closing else -45),
+        "leftUpperArm": (0, -side * 34, -30 if closing else -45),
         "rightUpperArm": (0, -side * 34, 42),
         "leftLowerArm": (0, -42, 12),
         "rightLowerArm": (0, 42, -12),
@@ -82,7 +84,7 @@ def dance_step(side, turn=0, closing=False):
 
 
 # (duration in seconds, normalized-rest Euler keys).
-# Every animated channel receives neutral keys at 0 and at the duration.
+# Every animated channel receives runtime rest keys at 0 and at the duration.
 CLIPS = {
     "cheer": (2.5, [
         *keys(0.33, **CHEER_DIP, chest=(9, 0, 0)),
@@ -94,9 +96,9 @@ CLIPS = {
     "dance": (6, [
         *keys(0.55, **dance_step(1)), *keys(1.25, **dance_step(-1)),
         *keys(1.95, **dance_step(1)), *keys(2.65, **dance_step(-1)),
-        *keys(3.30, **dance_step(1, 30)), *keys(3.95, **dance_step(-1, 85)),
-        *keys(4.65, **dance_step(1, 135)), *keys(5.15, **dance_step(0, 135, closing=True)),
-        *keys(5.38, **dance_step(0, 135, closing=True)),
+        *keys(3.30, **dance_step(1, 18)), *keys(3.95, **dance_step(-1, 22)),
+        *keys(4.65, **dance_step(1, 32)), *keys(5.15, **dance_step(0, closing=True)),
+        *keys(5.38, **dance_step(0, closing=True)),
     ]),
     "clap": (2, [
         *keys(0.28, **CLAP_OPEN), *keys(0.51, **CLAP_CLOSED),
@@ -129,9 +131,9 @@ CLIPS = {
         *keys(1.14, **SHRUG_POSE, head=(-5, 0, 9)),
     ]),
     "headInHands": (3.5, [
-        *keys(0.85, **HEAD_IN_HANDS_POSE, spine=(9, 0, 0), chest=(7, 0, 0), head=(19, 0, 0)),
-        *keys(1.55, **HEAD_IN_HANDS_POSE, spine=(12, 0, 0), chest=(9, 0, 0), head=(24, 0, 0)),
-        *keys(2.67, **HEAD_IN_HANDS_POSE, spine=(12, 0, 0), chest=(9, 0, 0), head=(24, 0, 0)),
+        *keys(0.85, **HEAD_IN_HANDS_POSE, spine=(11, 0, 0), chest=(8, 0, 0), head=(25, 0, 0)),
+        *keys(1.55, **HEAD_IN_HANDS_POSE, spine=(14, 0, 0), chest=(11, 0, 0), head=(29, 0, 0)),
+        *keys(2.67, **HEAD_IN_HANDS_POSE, spine=(14, 0, 0), chest=(11, 0, 0), head=(29, 0, 0)),
     ]),
 }
 # Time and normalized Y offset as a fraction of the rest head-to-hips span.
@@ -196,7 +198,8 @@ def author_action(armature, bones, scene, clip_id, seconds, table, normalized, s
         basis = bone.bone.matrix_local.to_quaternion().inverted() @ normalized
         inverse = basis.inverted()
         previous = None
-        for time, degrees in [(0, NEUTRAL), *track, (seconds, NEUTRAL)]:
+        rest = REST.get(name, NEUTRAL)
+        for time, degrees in [(0, rest), *track, (seconds, rest)]:
             rotation = basis @ Euler(tuple(map(radians, degrees)), "XYZ").to_quaternion() @ inverse
             if previous is not None and rotation.dot(previous) < 0:
                 rotation.negate()
