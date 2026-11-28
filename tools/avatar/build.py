@@ -1,4 +1,4 @@
-"""Bundle the local avatar page using its pinned npm dependencies."""
+"""Bundle the local avatar and VRMA clips with pinned npm deps (three-vrm-animation 3.5.5)."""
 
 import argparse
 import os
@@ -8,6 +8,7 @@ import tempfile
 
 THREE = "0.187.0"
 THREE_VRM = "3.5.5"
+THREE_VRM_ANIMATION = "3.5.5"
 ESBUILD = "0.25.10"
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -23,6 +24,7 @@ def bundle(deps):
             "node", str(modules / "esbuild/bin/esbuild"), str(ENTRY),
             "--bundle", "--format=iife", "--minify", "--target=es2019",
             "--legal-comments=eof", "--resolve-extensions=.js,.mjs,.json",
+            "--loader:.vrma=binary",
             f"--outfile={OUTPUT}",
         ],
         cwd=ROOT,
@@ -45,7 +47,8 @@ def main():
             [
                 "npm", "install", "--prefix", directory, "--no-save",
                 "--ignore-scripts", "--no-audit", "--no-fund",
-                f"three@{THREE}", f"@pixiv/three-vrm@{THREE_VRM}", f"esbuild@{ESBUILD}",
+                f"three@{THREE}", f"@pixiv/three-vrm@{THREE_VRM}",
+                f"@pixiv/three-vrm-animation@{THREE_VRM_ANIMATION}", f"esbuild@{ESBUILD}",
             ],
             cwd=directory,
             check=True,

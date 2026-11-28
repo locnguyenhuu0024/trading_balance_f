@@ -12,7 +12,9 @@ Web fetches the bundled donor when an outfit is first requested. On native, send
 
 The motion wire contract accepts `{"v":1,"type":"setMotionLevel","level":"moderate"}` and `{"v":1,"type":"playMotion","id":"dance"}`. Levels are `still`, `moderate` (default), and `lively`. Clip IDs are `cheer`, `dance`, `clap`, `wave`, `stretch`, `think`, `shrug`, and `headInHands`. At `still`, only an explicit try request can play a clip. Reduced motion suppresses all clips.
 
-The body classifier emits the interaction kind `doubleTap` for a second nearby body tap. T161 wires clip playback and emits `{"v":1,"type":"motion","state":"started","id":"dance"}`, with states `started`, `finished`, and `cancelled`. Motion failures use the non-fatal error code `motion`.
+A second nearby body tap emits `{"v":1,"type":"interaction","kind":"doubleTap"}` and requests a dance at `moderate` or `lively`. Playback emits `{"v":1,"type":"motion","state":"started","id":"dance"}` when fading in and reports `finished` or `cancelled` after fading out. Host `setReducedMotion` and the OS motion preference both suppress playback.
+
+esbuild embeds the eight VRMA files in the bundle. The runtime parses and retargets a clip on first request for the loaded model, retaining humanoid rotations and vertical hips translation. It checks the head and hands at 10 Hz for each framing mode and attenuates wide or high arm motion when needed. If a clip still exceeds the bounds at the minimum attenuation factor, the runtime cancels the request and keeps rendering. Bounds adjustments and clip failures emit a non-fatal `motion` error. The camera keeps its framing throughout playback, and the clip fades back to the existing procedural pose.
 
 ### Authoring the motion clips
 
@@ -32,7 +34,7 @@ The script prints the size of each exported clip. Run the export twice with the 
 
 ### Rebuilding the avatar bundle
 
-The bundle pins three.js `0.187.0`, `@pixiv/three-vrm` `3.5.5`, and esbuild `0.25.10`. Rebuilding requires Node.js 20 or newer and Python 3. The tests use Node.js 20.6 or newer to resolve Three from the staging directory. Texture optimization uses macOS `sips`.
+The bundle pins three.js `0.187.0`, `@pixiv/three-vrm` and `@pixiv/three-vrm-animation` at `3.5.5`, and esbuild `0.25.10`. Rebuilding requires Node.js 20 or newer and Python 3. The tests use Node.js 20.6 or newer to resolve Three from the staging directory. Texture optimization uses macOS `sips`.
 
 With a staged dependency directory `DEPS` containing `node_modules`, `Twist.vrm`, and `Donut-Chan.vrm`, run from the repository root.
 
@@ -53,4 +55,4 @@ For an online bundle rebuild, omit `--deps` to install the pinned npm dependenci
 - Save the original VRM1_Constraint_Twist_Sample as `Twist.vrm`. Its SHA-256 is `12c2b97e95e700783a6a550dc0eee2d7880aeedccef9ae67bc4c5a2f0f2631a2`. [Original model](https://raw.githubusercontent.com/vrm-c/vrm-specification/master/samples/VRM1_Constraint_Twist_Sample/vrm/VRM1_Constraint_Twist_Sample.vrm)
 - Save Donut-Chan by Kana Fuyuko (Public Domain) as `Donut-Chan.vrm`. Its SHA-256 is `e8637e8134ccba06d3751b3ed79d3f04e03a0061e4bc9012e247ec1d53d2ae58`. [BOOTH item 5975245](https://booth.pm/en/items/5975245)
 
-`VRM1_Constraint_Twist_Sample` (c) 2022 pixiv Inc. is distributed under the VRM Public License 1.0. three.js and @pixiv/three-vrm are distributed under the MIT license. See [asset licenses](../../assets/avatar/LICENSES.md).
+`VRM1_Constraint_Twist_Sample` (c) 2022 pixiv Inc. is distributed under the VRM Public License 1.0. three.js, @pixiv/three-vrm, and @pixiv/three-vrm-animation are distributed under the MIT license. See [asset licenses](../../assets/avatar/LICENSES.md).

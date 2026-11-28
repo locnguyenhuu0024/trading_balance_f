@@ -24,7 +24,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-## @pixiv/three-vrm
+## @pixiv/three-vrm and @pixiv/three-vrm-animation
 
 Copyright (c) 2019-2026 pixiv Inc.
 

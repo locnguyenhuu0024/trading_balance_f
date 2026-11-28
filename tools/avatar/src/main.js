@@ -1,17 +1,22 @@
 import {
-  AmbientLight, DirectionalLight, Group, LoadingManager, Object3D, OrthographicCamera,
-  Scene, Skeleton, SkinnedMesh, Source, Vector3, WebGLRenderer,
+  AmbientLight, AnimationMixer, DirectionalLight, Group, LoadingManager, LoopOnce,
+  NumberKeyframeTrack, Object3D, OrthographicCamera, Quaternion, Scene, Skeleton,
+  SkinnedMesh, Source, Vector3, WebGLRenderer,
 } from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {VRMLoaderPlugin, VRMUtils} from '@pixiv/three-vrm';
+import {createVRMAnimationClip, VRMAnimationLoaderPlugin, VRMLookAtQuaternionProxy} from '@pixiv/three-vrm-animation';
+import {blendQuat, clampHips, weightAt} from './blend.js';
 import {connect, send} from './bridge.js';
 import {createAssembler} from './chunks.js';
+import {CLIP_BYTES} from './clips.js';
 import {frame as frameAvatar} from './framing.js';
 import {createClassifier} from './gesture.js';
 import {createHitTest} from './hit.js';
 import {ITEMS, itemForMaterial, resolveOutfit} from './items.js';
 import {motion, step, targets} from './mood.js';
 import {MODELS, resolveModel} from './models.js';
+import {CLIPS, createMotionScheduler} from './motion.js';
 import {axisSign, restPose} from './pose.js';
 import {bindMatrix, boneKey, flipFor, flipLocal, planChain, primaryMaterial, rebindInverse} from './rebind.js';
 import {colorize, luminance, parseHex, partForMaterial} from './recolor.js';
@@ -21,6 +26,7 @@ const MAX_DELTA = 1 / 15;
 const COLOR_INTERVAL_MS = 100;
 const EXPRESSIONS = ['happy', 'sad', 'relaxed', 'surprised', 'blink'];
 const ITEM_IDS = Object.keys(ITEMS);
+const Z_AXIS = new Vector3(0, 0, 1);
 
 function materialName({material}) {
   return primaryMaterial(material)?.name;
@@ -143,6 +149,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const native = Boolean(window.AvatarChannel);
   const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
   const classifier = createClassifier();
+  const scheduler = createMotionScheduler();
   const scene = new Scene();
   const camera = new OrthographicCamera(-0.47, 0.47, 0.47, -0.47, 0.1, 10);
   camera.position.set(0, 1.28, 2.5);
@@ -162,6 +169,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   const loader = new GLTFLoader(manager);
   loader.register((parser) => new VRMLoaderPlugin(parser));
+  loader.register((parser) => new VRMAnimationLoaderPlugin(parser));
 
   let renderer;
   let vrm;
@@ -172,6 +180,12 @@ document.addEventListener('DOMContentLoaded', () => {
   let baseYaw;
   let boneSign;
   let armPose;
+  let mixer;
+  let clipCache;
+  let motionLevel = 'moderate';
+  let pendingMotion;
+  let playingMotion;
+  let appliedFraming;
   let surpriseExpression;
   let failed = false;
   let loading = false;
@@ -406,6 +420,8 @@ document.addEventListener('DOMContentLoaded', () => {
         leftLowerArm: bone('leftLowerArm'),
         rightLowerArm: bone('rightLowerArm'),
       };
+      mixer = new AnimationMixer(vrm.scene);
+      clipCache = new Map();
       const isVrm0 = vrm.meta?.metaVersion === '0';
       baseYaw = isVrm0 ? Math.PI : 0;
       boneSign = axisSign(isVrm0);
@@ -464,6 +480,9 @@ document.addEventListener('DOMContentLoaded', () => {
       case 'swipe':
         yaw = dx * 0.01;
         break;
+      case 'doubleTap':
+        scheduler.request('dance', 'doubleTap');
+        break;
       default:
         return;
     }
@@ -494,7 +513,13 @@ document.addEventListener('DOMContentLoaded', () => {
         break;
       case 'setFraming':
         framingMode = msg.mode;
-        applyFraming();
+        if (!playingMotion) applyFraming();
+        break;
+      case 'setMotionLevel':
+        motionLevel = msg.level;
+        break;
+      case 'playMotion':
+        scheduler.request(msg.id, 'try');
         break;
       case 'setColors':
         colors = Object.fromEntries(Reflect.ownKeys(msg.colors).map((part) => [part, msg.colors[part]]));
@@ -531,15 +556,16 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  function applyFraming() {
+  function applyFraming(render = true) {
     if (!bounds) return;
+    appliedFraming = framingMode;
     const framing = frameAvatar(bounds, framingMode);
     camera.position.y = framing.centerY;
     halfHeight = framing.halfHeight;
     camera.top = halfHeight;
     camera.bottom = -halfHeight;
     resize();
-    if (renderer && loadedFrame) renderer.render(scene, camera);
+    if (render && renderer && loadedFrame) renderer.render(scene, camera);
   }
 
   function resize() {
@@ -556,6 +582,264 @@ document.addEventListener('DOMContentLoaded', () => {
     camera.updateMatrixWorld();
   }
 
+  function sendMotion(state, id) {
+    send({v: 1, type: 'motion', state, id});
+  }
+
+  function motionError(error) {
+    send({v: 1, type: 'error', code: 'motion', message: error instanceof Error ? error.message : String(error)});
+  }
+
+  async function prepareClip(id, model) {
+    const bytes = CLIP_BYTES[id];
+    const gltf = await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
+    const animation = gltf.userData.vrmAnimations?.[0];
+    if (!animation) throw new Error(`Motion ${id} has no VRM animation`);
+
+    if (model.lookAt && !model.scene.children.some((node) => node instanceof VRMLookAtQuaternionProxy)) {
+      const proxy = new VRMLookAtQuaternionProxy(model.lookAt);
+      proxy.name = 'VRMLookAtQuaternionProxy';
+      model.scene.add(proxy);
+    }
+    const clip = createVRMAnimationClip(animation, model);
+    const tracks = new Map(clip.tracks.map((track) => [track.name, track]));
+    const rotations = [];
+    const normalizedRest = model.humanoid.normalizedRestPose;
+    for (const name of animation.humanoidTracks.rotation.keys()) {
+      const bone = model.humanoid.getNormalizedBoneNode(name);
+      const track = bone && tracks.get(`${bone.name}.quaternion`);
+      if (track) rotations.push({name, bone, track, rest: new Quaternion().fromArray(normalizedRest[name].rotation)});
+    }
+    const hips = model.humanoid.getNormalizedBoneNode('hips');
+    const hipsTrack = tracks.get(`${hips.name}.position`);
+    const hipsY = hipsTrack && new NumberKeyframeTrack(`${hips.name}.position[y]`, hipsTrack.times,
+      hipsTrack.values.filter((_, index) => index % 3 === 1), hipsTrack.getInterpolation());
+    clip.tracks = rotations.map(({track}) => track);
+    if (hipsY) clip.tracks.push(hipsY);
+    if (!rotations.length || !Number.isFinite(clip.duration) || clip.duration <= 0 ||
+        clip.tracks.some((track) => !track.validate() || !track.values.every(Number.isFinite))) {
+      throw new Error(`Motion ${id} has invalid humanoid tracks`);
+    }
+    return {clip, rotations, hipsY, restY: normalizedRest.hips.position[1], variants: new Map()};
+  }
+
+  function clipFits(clip, prepared) {
+    const {rotations, hipsY, restY} = prepared;
+    const sceneRoot = vrm.scene;
+    const bone = (name) => vrm.humanoid.getNormalizedBoneNode(name);
+    const hands = ['leftHand', 'rightHand'].map(bone).filter(Boolean);
+    const sampleNodes = [bones.head, ...hands];
+    const saved = new Map(rotations.map(({bone}) => [bone, bone.quaternion.clone()]));
+    const sampleRotations = rotations.map(({bone}, index) => ({
+      bone, sample: clip.tracks[index].createInterpolant(),
+    }));
+    const sampleHips = hipsY && hipsY.createInterpolant();
+    const savedY = bones.hips.position.y;
+    const sceneY = sceneRoot.position.y;
+    const {y: sceneYaw, z: sceneRoll} = sceneRoot.rotation;
+    const top = camera.position.y + camera.top;
+    const narrowHalfWidth = halfHeight * 0.5;
+    const span = bounds.headY - bounds.hipsY;
+    const point = new Vector3();
+    try {
+      sceneRoot.position.y = 0;
+      sceneRoot.rotation.y = baseYaw;
+      sceneRoot.rotation.z = 0;
+      for (const [name, angle] of Object.entries(armPose)) {
+        const node = bones[name.slice(0, -1)];
+        if (!node || saved.has(node)) continue;
+        saved.set(node, node.quaternion.clone());
+        node.quaternion.setFromAxisAngle(Z_AXIS, angle);
+      }
+      const samples = Math.ceil(clip.duration * 10);
+      for (let i = 0; i <= samples; i += 1) {
+        const time = Math.min(i / 10, clip.duration);
+        for (const {bone, sample} of sampleRotations) bone.quaternion.fromArray(sample.evaluate(time));
+        if (sampleHips) bones.hips.position.y = clampHips(sampleHips.evaluate(time)[0], restY, span);
+        sceneRoot.updateMatrixWorld(true);
+        for (const node of sampleNodes) {
+          point.setFromMatrixPosition(node.matrixWorld);
+          if (point.y + 0.08 > top || (node !== bones.head && Math.abs(point.x) > narrowHalfWidth)) return false;
+        }
+      }
+      return true;
+    } finally {
+      for (const [node, rotation] of saved) node.quaternion.copy(rotation);
+      bones.hips.position.y = savedY;
+      sceneRoot.position.y = sceneY;
+      sceneRoot.rotation.y = sceneYaw;
+      sceneRoot.rotation.z = sceneRoll;
+      sceneRoot.updateMatrixWorld(true);
+    }
+  }
+
+  function guardedClip(id, prepared) {
+    const {clip, rotations, variants} = prepared;
+    if (variants.has(appliedFraming)) return variants.get(appliedFraming);
+    if (clipFits(clip, prepared)) {
+      variants.set(appliedFraming, clip);
+      return clip;
+    }
+    const guarded = clip.clone();
+    const armTracks = rotations.flatMap(({name, rest, track}, index) => {
+      if (!/(?:Shoulder|UpperArm|LowerArm|Hand)$/.test(name)) return [];
+      const angle = armPose[`${name}Z`];
+      const armRest = angle === undefined ? rest : new Quaternion().setFromAxisAngle(Z_AXIS, angle);
+      return [{rest: armRest, original: track.values, adjusted: guarded.tracks[index].values}];
+    });
+    const rotation = new Quaternion();
+    for (let factor = 9; factor >= 3; factor -= 1) {
+      for (const {rest, original, adjusted} of armTracks) {
+        for (let offset = 0; offset < original.length; offset += 4) {
+          rotation.fromArray(original, offset);
+          blendQuat(rotation, rest, rotation, factor / 10).toArray(adjusted, offset);
+        }
+      }
+      if (clipFits(guarded, prepared)) {
+        variants.set(appliedFraming, guarded);
+        motionError(`Motion ${id} was adjusted to fit ${appliedFraming} framing`);
+        return guarded;
+      }
+    }
+    variants.set(appliedFraming, null);
+    motionError(`Motion ${id} does not fit ${appliedFraming} framing`);
+    return null;
+  }
+
+  function cancelPendingMotion() {
+    if (!pendingMotion) return;
+    const {id} = pendingMotion;
+    pendingMotion = undefined;
+    sendMotion('cancelled', id);
+  }
+
+  function selectMotion(id) {
+    cancelPendingMotion();
+    fadeOutMotion('cancelled');
+    const selection = {id};
+    pendingMotion = selection;
+    if (!clipCache.has(id)) clipCache.set(id, prepareClip(id, vrm));
+    clipCache.get(id).then((prepared) => {
+      selection.prepared = prepared;
+    }, (error) => {
+      if (pendingMotion !== selection) return;
+      scheduler.finished(id);
+      cancelPendingMotion();
+      motionError(error);
+    });
+  }
+
+  function startMotion({id, prepared}) {
+    const clip = guardedClip(id, prepared);
+    if (!clip) {
+      scheduler.finished(id);
+      sendMotion('cancelled', id);
+      return;
+    }
+    const action = mixer.clipAction(clip);
+    const rotations = prepared.rotations.map(({bone, rest}) => ({
+      bone, rest, procedural: new Quaternion(), sample: bone.quaternion.clone(),
+    }));
+    action.reset().setLoop(LoopOnce, 0);
+    action.clampWhenFinished = true;
+    action.play();
+    playingMotion = {
+      id, action, rotations, hipsY: prepared.hipsY, restY: prepared.restY,
+      chestAnimated: rotations.some(({bone}) => bone === bones.chest),
+      sampleY: bones.hips.position.y, phase: 'in', phaseAt: elapsed, weight: 0,
+    };
+    sendMotion('started', id);
+  }
+
+  function fadeOutMotion(state) {
+    if (!playingMotion) return;
+    if (playingMotion.phase !== 'out') {
+      Object.assign(playingMotion, {phase: 'out', phaseAt: elapsed, fadeFrom: playingMotion.weight});
+    }
+    if (state === 'cancelled' || !playingMotion.endState) playingMotion.endState = state;
+  }
+
+  function finishMotion(state) {
+    const {id, action, rotations, hipsY, restY} = playingMotion;
+    playingMotion = undefined;
+    action.stop();
+    for (const {bone, rest} of rotations) bone.quaternion.copy(rest);
+    if (hipsY) bones.hips.position.y = restY;
+    if (!pendingMotion || pendingMotion.id !== id) scheduler.finished(id);
+    sendMotion(state, id);
+  }
+
+  function advanceMotion(reducedMotion) {
+    const busy = Boolean(pointer || petting || reaction || !loadedFrame);
+    const command = scheduler.update({t: elapsed, level: motionLevel, mood, reducedMotion, busy});
+    if (command?.stop) {
+      cancelPendingMotion();
+      fadeOutMotion('cancelled');
+    }
+    if (command?.play) selectMotion(command.play);
+
+    if (playingMotion) {
+      const {action} = playingMotion;
+      if (action.time >= action.getClip().duration) fadeOutMotion('finished');
+      const {phase, phaseAt, fadeFrom, endState} = playingMotion;
+      const weight = weightAt(phase, elapsed - phaseAt) * (fadeFrom ?? 1);
+      playingMotion.weight = weight;
+      if (phase !== 'out' || weight > 0) return weight;
+      finishMotion(endState);
+      if (appliedFraming !== framingMode) applyFraming(false);
+    }
+    if (!busy && !reducedMotion && pendingMotion?.prepared) {
+      const selection = pendingMotion;
+      pendingMotion = undefined;
+      try {
+        startMotion(selection);
+      } catch (error) {
+        scheduler.finished(selection.id);
+        sendMotion('cancelled', selection.id);
+        motionError(error);
+      }
+    }
+    return 0;
+  }
+
+  function applyClip(dt, weight) {
+    const {rotations, hipsY, restY, sampleY} = playingMotion;
+    // Three skips writes for unchanged samples, so restore the preceding mixer output first.
+    for (const {bone, procedural, sample} of rotations) {
+      procedural.copy(bone.quaternion);
+      bone.quaternion.copy(sample);
+    }
+    if (hipsY) bones.hips.position.y = sampleY;
+    mixer.update(dt);
+    for (const {bone, procedural, sample} of rotations) {
+      sample.copy(bone.quaternion);
+      blendQuat(bone.quaternion, procedural, sample, weight);
+    }
+    if (hipsY) {
+      playingMotion.sampleY = bones.hips.position.y;
+      const y = clampHips(playingMotion.sampleY, restY, bounds.headY - bounds.hipsY);
+      bones.hips.position.y = restY + (y - restY) * weight;
+    }
+  }
+
+  function poseBody(idle, bounce, headPitch, reducedMotion, weight) {
+    const proceduralWeight = 1 - weight;
+    vrm.scene.position.y = reducedMotion ? 0 : bounce * (1 - Math.cos(elapsed * 6)) / 2 * proceduralWeight;
+    vrm.scene.rotation.z = idle * 0.022 * proceduralWeight;
+    vrm.scene.rotation.y = baseYaw + yaw;
+    // An animated chest already has its procedural rotation weighted by the bone blend.
+    bones.chest.rotation.x = boneSign * idle * 0.024 *
+      (playingMotion?.chestAnimated ? 1 : proceduralWeight);
+    bones.head.rotation.x = -boneSign * headPitch;
+    const headTilt = reaction?.kind === 'pat' ? 0.18 : 0;
+    const headSway = petting && !reducedMotion ? 0.14 * Math.sin(elapsed * 9) : 0;
+    bones.head.rotation.z = boneSign * (headTilt + headSway);
+    if (bones.leftUpperArm) bones.leftUpperArm.rotation.z = armPose.leftUpperArmZ;
+    if (bones.rightUpperArm) bones.rightUpperArm.rotation.z = armPose.rightUpperArmZ;
+    if (bones.leftLowerArm) bones.leftLowerArm.rotation.z = armPose.leftLowerArmZ;
+    if (bones.rightLowerArm) bones.rightLowerArm.rotation.z = armPose.rightLowerArmZ;
+  }
+
   function pose(dt) {
     elapsed += dt;
     interact(classifier.tick());
@@ -565,32 +849,38 @@ document.addEventListener('DOMContentLoaded', () => {
       nextBlink = elapsed + 3 + Math.random() * 3;
     }
 
+    const reducedMotion = hostReducedMotion || motionPreference.matches;
+    let weight = advanceMotion(reducedMotion);
+    const {bounce, headPitch} = motion(reaction || petting ? 'neutral' : mood);
+    const idle = reducedMotion ? 0 : Math.sin(elapsed * 1.8);
+    if (!pointer || pointer.region === 'head') yaw *= Math.exp(-4 * dt);
+    if (weight > 0) {
+      for (const {bone, rest} of playingMotion.rotations) bone.quaternion.copy(rest);
+    }
+    poseBody(idle, bounce, headPitch, reducedMotion, weight);
+    if (weight > 0) {
+      try {
+        applyClip(dt, weight);
+      } catch (error) {
+        finishMotion('cancelled');
+        if (appliedFraming !== framingMode) applyFraming(false);
+        motionError(error);
+        weight = 0;
+        poseBody(idle, bounce, headPitch, reducedMotion, weight);
+      }
+    }
+
     let expression = targets(mood);
     if (petting) expression = {relaxed: 0.55, happy: 0.45};
     if (reaction?.kind === 'pat') expression = {happy: 1, blink: 1};
     if (reaction?.kind === 'poke') expression = {surprised: 1};
+    const clipExpression = !petting && !reaction && playingMotion && CLIPS[playingMotion.id].expression;
     for (const name of EXPRESSIONS) {
-      const target = name === 'blink' && elapsed < blinkEnd ? 1 : (expression[name] ?? 0);
+      let target = name === 'blink' && elapsed < blinkEnd ? 1 : (expression[name] ?? 0);
+      if (clipExpression && name !== 'blink') target += ((clipExpression[name] ?? 0) - target) * weight;
       weights[name] = step(weights[name], target, dt, name === 'blink' ? 28 : 9);
       vrm.expressionManager?.setValue(name === 'surprised' ? surpriseExpression : name, weights[name]);
     }
-
-    const reducedMotion = hostReducedMotion || motionPreference.matches;
-    const {bounce, headPitch} = motion(reaction || petting ? 'neutral' : mood);
-    const idle = reducedMotion ? 0 : Math.sin(elapsed * 1.8);
-    vrm.scene.position.y = reducedMotion ? 0 : bounce * (1 - Math.cos(elapsed * 6)) / 2;
-    vrm.scene.rotation.z = idle * 0.022;
-    if (!pointer || pointer.region === 'head') yaw *= Math.exp(-4 * dt);
-    vrm.scene.rotation.y = baseYaw + yaw;
-    bones.chest.rotation.x = boneSign * idle * 0.024;
-    bones.head.rotation.x = -boneSign * headPitch;
-    const headTilt = reaction?.kind === 'pat' ? 0.18 : 0;
-    const headSway = petting && !reducedMotion ? 0.14 * Math.sin(elapsed * 9) : 0;
-    bones.head.rotation.z = boneSign * (headTilt + headSway);
-    if (bones.leftUpperArm) bones.leftUpperArm.rotation.z = armPose.leftUpperArmZ;
-    if (bones.rightUpperArm) bones.rightUpperArm.rotation.z = armPose.rightUpperArmZ;
-    if (bones.leftLowerArm) bones.leftLowerArm.rotation.z = armPose.leftLowerArmZ;
-    if (bones.rightLowerArm) bones.rightLowerArm.rotation.z = armPose.rightLowerArmZ;
 
     if (vrm.lookAt && pointer) {
       bones.head.getWorldPosition(headPosition).project(camera);
