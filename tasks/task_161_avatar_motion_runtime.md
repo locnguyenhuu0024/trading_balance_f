@@ -22,7 +22,7 @@ The CCB dispatcher passes `--model gpt-6.2-sol` and `model_reasoning_effort=high
 The runtime plays the inlined clips via the scheduler, blended with today's procedural motion, without cropping; Tĩnh renders as today.
 
 ## 3. Preconditions
-T159 and T160 PASS. Coordinator re-stages `DEPS=/private/tmp/claude-501/-Users-locnguyen-projects-trading-balance-f/02dda968-4471-429d-89b5-19ee52747604/scratchpad/avatar-deps` with `@pixiv/three-vrm-animation@3.5.5` added. No network.
+T159 and T160 PASS. Coordinator re-stages `DEPS=/private/tmp/claude-501/-Users-locnguyen-projects-trading-balance-f/02dda968-4471-429d-89b5-19ee52747604/scratchpad/avatar-deps` with `@pixiv/three-vrm-animation@3.5.5` added (done). Node tests: `DEPS_NODE_MODULES=$DEPS/node_modules NODE_OPTIONS="--import /private/tmp/claude-501/-Users-locnguyen-projects-trading-balance-f/02dda968-4471-429d-89b5-19ee52747604/scratchpad/deps-hook.mjs" node --test tools/avatar/test/`. Clips exist in `tools/avatar/motions/*.vrma` (T160, 20 fps, arms-down rest at start/end). No network.
 
 ## 4. Allowed Scope (exact files)
 New: `tools/avatar/src/clips.js`.
