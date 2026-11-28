@@ -34,7 +34,6 @@ void main() {
     tester,
   ) async {
     final semantics = tester.ensureSemantics();
-    addTearDown(semantics.dispose);
     final fixture = await _open(tester, motionLevel: AvatarMotionLevel.still);
     final renderer = fixture.renderer;
     renderer.emit(const AvatarModelLoaded());
@@ -67,6 +66,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Open'), findsOneWidget);
     expect(fixture.storage.writes, isEmpty);
+    semantics.dispose();
   });
 
   testWidgets('GREEN-162 disables try under reduced motion without tabs', (

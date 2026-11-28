@@ -179,7 +179,7 @@ Default off. Rollback: revert feature files; user removes pubspec entries.
 |---|---|---|
 | 1.1 | Executor-facing file names aligned to dispatcher allowlist; `web: ^0.5.1`; offline deps cache pre-staged by coordinator for T146 (downloads authorized by plan approval) | Execution-time constraints; no scope/requirement change. Approved revision 1 remains the governing plan. |
 | 5.0 | Revision 5 added (full-body framing, size slider) — APPROVED 2026-11-27 | User request 2026-11-27 |
-| 6.0 | Revision 6 added (VRMA dances and gestures, motion level setting) — APPROVED 2026-11-28 | User request 2026-11-28 |
+| 6.0 | Revision 6 (VRMA dances and gestures, motion level setting) — APPROVED 2026-11-28; T159–T162 PASS | User request 2026-11-28 |
 | 4.0 | Revision 4 added (outfit mixing; supersedes 3.1 plan) — READY_FOR_APPROVAL | User request 2026-11-24 |
 | 3.1 | Revision 3.1 added (Donut part mapping, initial colours) — READY_FOR_APPROVAL | T152 device findings |
 | 3.0 | Revision 3 added (colour customization) — READY_FOR_APPROVAL | User request 2026-11-24 |

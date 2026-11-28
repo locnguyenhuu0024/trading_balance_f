@@ -1,6 +1,6 @@
 # Task 162 — Avatar Flutter: motion level setting, try-dance button, renderer wiring
 
-Status: READY
+Status: PASS
 Agent Role: implementation_executor
 Executor Class: E3
 Target Model: gpt-6.2-sol
@@ -48,7 +48,18 @@ Protected files (incl. `pubspec.yaml`); `assets/**`, `tools/**`; PnL math; unrel
 Same files plus `test/features/settings/settings_avatar_customize_page_test.dart`, `test/features/portfolio/portfolio_avatar_test.dart`, `--plain-name "GREEN-162"`; V4 `flutter test --no-pub`.
 ### Task Buildability Gate
 Command: `flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings && flutter build web --no-pub`; coordinator also builds apk debug and iOS simulator and walks through levels, double-tap, try button, reduced motion, relaunch.
-Result: pending
+Result: PASS (coordinator, host)
+
+## 12. Coordinator Audit
+
+Attempts `5b140893…` (REWORK, AUD-162-1 test-only) and R01 `1219d05d…`. Executor status BLOCKED only because the sandbox cannot run Flutter. Scope: exact allowlist both times.
+Review: `avatar_motion.dart` per §6.1; `AVATAR_MOTION` storage + Web override + startup preload mirror framing; renderers store/send `setMotionLevel` (native initial messages, web replay on ready) and one-shot `playMotion`; shared `isFatalAvatarError` (non-fatal `outfit`, `motion`) in native, web and `AvatarView`; `doubleTap` decoded; `AvatarView` sends level on init and on change, motion request on serial change and held until `AvatarModelLoaded`; home passes the saved level; Settings "Chuyển động" segmented row (disabled when off or saving, optimistic + rollback + SnackBar, reduced-motion hint); customize "Thử điệu nhảy" cycles dance/cheer/wave/clap, disabled under reduced motion, not dirty.
+RED-162: new tests reference APIs absent on the base commit (compile failure = RED); executor reported NOT_RUN.
+Host evidence after R01: analyze No issues; GREEN-162 10/10; V4 `flutter test --no-pub` 792/792; builds web ✓, apk debug ✓, iOS simulator ✓.
+iOS Simulator (coordinator, iPhone 16): home avatar (Pixiv, Donut outfit, 130 %) dances on a double-tap on the body; Settings shows "Chuyển động" Tĩnh/Vừa phải/Sôi động (default Vừa phải); "Thử điệu nhảy" plays the dance in the customize preview; "Sôi động" persists after relaunch (reset to Vừa phải afterwards). OS reduced motion covered by widget tests and the runtime Chromium check, not toggled on the simulator.
+Nits: the selected segment label wraps ("Vừa phải"/"Sôi động" on two lines next to the check mark); fingertips can touch the box edge during dance at 150 dp (T161 nit).
+Dispatch route: UNVERIFIABLE (explicit gpt-6.2-sol / medium). Buildability: PASS.
+Verdict: PASS
 
 ## 13. Remediation R01 (coordinator audit attempt 1 → REWORK)
 
