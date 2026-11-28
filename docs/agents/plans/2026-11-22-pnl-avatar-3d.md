@@ -179,6 +179,7 @@ Default off. Rollback: revert feature files; user removes pubspec entries.
 |---|---|---|
 | 1.1 | Executor-facing file names aligned to dispatcher allowlist; `web: ^0.5.1`; offline deps cache pre-staged by coordinator for T146 (downloads authorized by plan approval) | Execution-time constraints; no scope/requirement change. Approved revision 1 remains the governing plan. |
 | 5.0 | Revision 5 added (full-body framing, size slider) — APPROVED 2026-11-27 | User request 2026-11-27 |
+| 6.0 | Revision 6 added (VRMA dances and gestures, motion level setting) — APPROVED 2026-11-28 | User request 2026-11-28 |
 | 4.0 | Revision 4 added (outfit mixing; supersedes 3.1 plan) — READY_FOR_APPROVAL | User request 2026-11-24 |
 | 3.1 | Revision 3.1 added (Donut part mapping, initial colours) — READY_FOR_APPROVAL | T152 device findings |
 | 3.0 | Revision 3 added (colour customization) — READY_FOR_APPROVAL | User request 2026-11-24 |
@@ -319,3 +320,44 @@ Fan-out Required: YES · Required 2 · Actual 2 · Compliance: PASS (effort UNVE
 
 ### Verification
 T157: RED/GREEN node tests, reproducible bundle, coordinator browser check (both models, both framings). T158: host RED/GREEN, analyze, V4, web/apk/ios builds, iOS simulator flow; user Android check.
+
+## Revision 6 — dances and gestures (2026-11-28)
+
+Plan ID: PLAN-20261128-pnl-avatar-3d-r6
+Status: APPROVED (user, 2026-11-28)
+Implements: REQ-237..REQ-243; AC-239..AC-242. Decisions D-049..D-051, CD-22..CD-25.
+
+### Decisions
+- D-049 (user): VRMA clips, self-authored in Blender (licence ours).
+- D-050 (user): triggers = PnL mood, idle random, double-tap on body, "Thử điệu nhảy" button on the customize page.
+- D-051 (user): "Chuyển động" Tĩnh / Vừa phải / Sôi động, default Vừa phải; OS reduced motion → no clips.
+- CD-22: clips inlined in the bundle (esbuild binary loader); no streaming protocol, no Flutter asset or pubspec change.
+- CD-23: blend procedural cache with clip by per-bone slerp; mixer skipped at w = 0 so Tĩnh renders as today.
+- CD-24: Tĩnh plays only the explicit try request; double-tap dance needs Vừa phải/Sôi động; reduced motion disables the try button.
+- CD-25: wire names: levels `still|moderate|lively`; clips `cheer, dance, clap, wave, stretch, think, shrug, headInHands`.
+
+### Planning workstreams
+| Workstream | Material | Independent | Route | Run | Adoption |
+|---|---|---|---|---|---|
+| Runtime + motion assets/licensing | YES | YES | R3 / claude-opus (effort not bindable) | RSN-011 | USED (catalogue, layering, inline clips, double-tap) |
+| Flutter settings + renderer | YES | YES | R2 / claude-opus (effort not bindable) | RSN-012 | PARTIAL (native clip streaming and `motions/` asset folder dropped by CD-22) |
+Fan-out Required: YES · Required 2 · Actual 2 · Compliance: PASS (effort UNVERIFIABLE). Reconciled: level wire `still` (B) over `static` (A); clips inline (A) instead of streaming (B).
+
+### Tasks (serial, one writer per checkout)
+| Task | REQ/AC | Depends | Class | Route |
+|---|---|---|---|---|
+| T159 runtime pure modules: scheduler, double-tap, protocol, blend | REQ-237..REQ-240; AC-239 | T157 | E3 | gpt-6.2-sol / medium |
+| T160 Blender authoring script + 8 VRMA clips + validation | REQ-241; AC-240 | — | E4 | gpt-6.2-sol / high |
+| T161 runtime integration (lib pin, inline clips, mixer, layering, bounds guard) + bundle | REQ-242; AC-241 | T159, T160 | E4 | gpt-6.2-sol / high |
+| T162 Flutter motion level, try button, renderer wiring | REQ-243; AC-242 | T161, T158 | E3 | gpt-6.2-sol / medium |
+
+### Environment notes
+- T160: the executor cannot run Blender; the coordinator runs the script headless (`/Applications/Blender.app/Contents/MacOS/Blender --background --python <script>`, user prefs kept so the VRM extension loads) and commits the generated `.vrma` files with the attempt.
+- T161: offline deps must add `@pixiv/three-vrm-animation@3.5.5` (coordinator re-stages; no network in sandbox).
+- T162 must land after T161's bundle (OBS-255).
+
+### Verification
+T159: RED/GREEN node tests. T160: validation test, Blender peak-frame renders reviewed by coordinator and shown to the user. T161: node tests, reproducible bundle, Chromium harness matrix (AC-241). T162: host RED/GREEN, analyze, V4, web/apk/ios builds, iOS simulator walkthrough; user Android check.
+
+### Risks
+Clip quality is subjective → user reviews renders after T160 before T161 starts; bounds guard may dampen big arm moves; bundle +~0.6 MB.

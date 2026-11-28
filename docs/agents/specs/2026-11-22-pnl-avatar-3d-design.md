@@ -399,3 +399,39 @@ Framing is a Settings choice "Nửa người" / "Toàn thân", default Toàn th�
 
 ### Risks
 Smaller head hit target in full frame; slider keyboard/a11y changes may not fire `onChangeEnd` (fallback: debounced save); WebGL resize churn while dragging; default home avatar size changes.
+
+## Revision 6 — dances and gestures (2026-11-28)
+
+Status: APPROVED. Decisions D-049..D-051, CD-22..CD-25. Fan-out RSN-011 (runtime + motion assets) and RSN-012 (Flutter) collected.
+
+### Clarifications (user, 2026-11-28)
+Motions are VRMA clips (D-049), self-authored in Blender because the free VRoid pack forbids extractable redistribution and Mixamo bundling is unclear. Triggers: PnL mood, random idle gestures, double-tap on the body, a "Thử điệu nhảy" button on the customize page (D-050). Setting "Chuyển động" Tĩnh / Vừa phải / Sôi động, default Vừa phải; OS reduced motion forces no clips (D-051). The gesture set is ours.
+
+### Observed facts
+| ID | Source | Observation |
+|---|---|---|
+| OBS-250 | glTF headers | `pixiv-sample.vrm` is VRM1, `donut-chan.vrm` is VRM0 → clips must retarget to both. |
+| OBS-251 | `main.js` `pose()` | Writes chest/head/arm rotations and scene y/rot-z every frame; arms fixed at rest. |
+| OBS-252 | `@pixiv/three-vrm-animation@3.5.5` | Matches three-vrm 3.5.5; `VRMAnimationLoaderPlugin` + `createVRMAnimationClip`; handles VRM0 axis flip and hips scale; ≈ +34 KB min. |
+| OBS-253 | AnimationMixer | Weight < 1 blends toward bind pose (T-pose), not toward the procedural pose → manual blend needed. |
+| OBS-254 | Native renderer | Page loaded via `loadFlutterAsset` (file://); relative fetch unreliable → clips inlined in the bundle. |
+| OBS-255 | `protocol.js` / Flutter | Unknown inbound message → fatal `protocol` error; unknown outbound event type → ignored by `decodeAvatarEvent`. Bundle and Dart must ship together. |
+| OBS-256 | Blender 5.2.3 | VRM add-on present (`import_scene.vrm`, `export_scene.vrma`). |
+
+### Requirements
+- REQ-237 (scheduler, pure `motion.js`): catalogue `CLIPS` (frozen) ids `cheer, dance, clap, wave, stretch, think, shrug, headInHands` with duration and expression override; `LEVELS = ['still','moderate','lively']`; `createMotionScheduler({random})` with `update({t, level, mood, reducedMotion, busy})` → `{play}`/`{stop}`/undefined, `request(id, source)`, `finished(id)`. Rules: still → no autonomous or double-tap clips, `try` plays; reduced motion → nothing (active clip stopped); moderate idle every U(20,30) s, strong mood change plays its clip after 0.8–1.5 s, mild change p 0.5; lively idle U(12,20) s, mild p 1, dance in the happy idle pool; ≥ 8 s between clips, 45 s per id, 90 s between strong-mood clips (one per change); busy defers.
+- REQ-238 (double-tap): `gesture.js` emits `doubleTap` for a second body tap ≤ 350 ms / ≤ 30 px after the previous body tap (first `poke` unchanged, bypasses debounce, triple tap → one); head taps stay `pat`.
+- REQ-239 (protocol): inbound `setMotionLevel {level}` (∈ LEVELS) and `playMotion {id}` (∈ CLIPS), one field each; outbound `{type:'motion', state:'started'|'finished'|'cancelled', id}`, interaction kind `doubleTap`, non-fatal error code `motion`.
+- REQ-240 (blend, pure `blend.js`): per-bone slerp(procedural, clip, w), fade-in 0.3 s / out 0.4 s, w = 0 → exactly procedural; hips x/z removed, y clamped to [−0.35·S, +0.08·S].
+- REQ-241 (clips): 8 self-authored VRMA files from a reproducible Blender script on `pixiv-sample.vrm`; humanoid tracks only, no expression/lookAt tracks; duration within ±20 % of the catalogue; ≤ 120 KB each, ≤ 600 KB total; wrists ≤ head + 0.45·S by design; licence section in `LICENSES.md` (ours).
+- REQ-242 (integration): clips inlined via esbuild binary loader, parsed lazily per model; mixer skipped while w = 0 (still level renders as before); blink, mood expression (or clip override), lookAt, swipe yaw, pat/poke expressions keep running; procedural sway/breath/arms scaled by 1 − w; bounds guard per clip/model (sample at 10 Hz; if hands/head exceed the frame top, attenuate arm tracks and report `motion`); never re-frame mid-clip; outfit donor meshes follow.
+- REQ-243 (Flutter): `avatar_motion.dart` `AvatarMotionLevel {still 'Tĩnh', moderate 'Vừa phải', lively 'Sôi động'}` (`fromWire` → moderate), dance clip list for the try button, provider; key `AVATAR_MOTION` + Web override + startup preload; renderer `setMotionLevel` (replayed) and `playMotion` (one-shot, sent after model load); `motion` error non-fatal everywhere; `doubleTap` interaction accepted; Settings row "Chuyển động" (segmented, disabled when the avatar is off, rollback + SnackBar, reduced-motion hint); customize page "Thử điệu nhảy" button (cycles dance-type clips, works at Tĩnh, disabled under reduced motion, 48 dp, Semantics), not a dirty change.
+
+### Acceptance criteria
+- AC-239: node tests for scheduler (seeded), double-tap, protocol, blend.
+- AC-240: clip validation test passes; coordinator reviews peak frames of every clip (Blender render) for visual sanity.
+- AC-241: coordinator Chromium harness — each clip on pixiv, Donut, pixiv+Donut outfit, full and half framing, narrow and wide aspect: no crop at the top, no NaN, started/finished events, rest pose restored after fade; Tĩnh unchanged; reproducible bundle.
+- AC-242: Flutter tests (codec, startup, renderer sends, non-fatal `motion`, settings save/rollback/disabled, try button) and iOS simulator walkthrough (levels, double-tap dance, try button, reduced motion, relaunch); Android device check (user).
+
+### Risks
+Hand-keyed clips look stylised (human approval needed, replaceable later); horizontal clipping at narrow aspect; +~0.6 MB bundle parse; duplicated three-vrm-core inside three-vrm-animation; Blender headless export operator behaviour.
