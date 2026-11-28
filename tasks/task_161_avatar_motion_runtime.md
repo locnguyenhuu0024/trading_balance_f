@@ -1,6 +1,6 @@
 # Task 161 — Avatar runtime: VRMA playback, layering and bounds guard
 
-Status: READY
+Status: PASS
 Agent Role: implementation_executor
 Executor Class: E4
 Target Model: gpt-6.2-sol
@@ -51,7 +51,16 @@ On the base bundle, the coordinator harness sends `playMotion {id:'dance'}` → 
 Node tests all pass; two builds byte-identical; coordinator Chromium harness: each clip × {pixiv, Donut, pixiv+Donut outfit} × {full, half} × {aspect 0.5, 1.0}: no NaN, top/side not cropped, started/finished events, rest arms within 1e-3 after fade; level still with no request = same frames as before; double-tap dance; reduced motion blocks clips.
 ### Task Buildability Gate
 Command: `python3 tools/avatar/build.py --deps "$DEPS"` twice (same SHA-256) + `node --test`.
-Result: pending
+Result: PASS (coordinator, host)
+
+## 12. Coordinator Audit
+
+Attempts `45004fca…` (REWORK, AUD-161-1/2, coordinator contract defect: fixed 0.5 aspect), R01 `4f19812d…` (REWORK, CD-26: attenuation erased wide gestures) and R02 `d6a00141…`. Scope: exact allowlists every time.
+Review: `build.py` pins three-vrm-animation 3.5.5 and the `.vrma` binary loader; `clips.js` inlines the 8 clips; `main.js` parses clips lazily per model with lookAt proxy, strips expression/lookAt tracks and hips X/Z, blends clip and procedural pose per bone with T159 `blendQuat`/`clampHips`, mixer untouched at w = 0, scheduler driven per frame (busy = pointer/petting/reaction/not loaded), `setMotionLevel`/`playMotion`/`doubleTap` wired, `motion` events and non-fatal `motion` errors. R02: per clip × framing × live width the needed half-height is sampled; the camera eases out with the clip weight up to 1.35× (sides only in full framing), attenuation only beyond that, bounds never cancel; base projection restored on finish/cancel; deferred framing change applied after the clip.
+Host evidence after R02: two builds identical (SHA-256 fb2fe70b…; bundle 1.50 MB), node 95/95. Executor headless Chromium 48/48 (8 clips × pixiv/Donut/pixiv+outfit × full 150×300 / half 160×220), still frames pixel-identical to base (R00). Coordinator Playwright Chromium: wave and dance play on all five frames (zoom-out visible in full), started → finished events, reduced motion blocks `playMotion`.
+Nit: in full framing at 150 dp the fingertips can touch the side edge during dance (margin is measured from the wrist joint).
+Dispatch route: UNVERIFIABLE (explicit gpt-6.2-sol / high). Buildability: PASS.
+Verdict: PASS
 
 ## 13. Remediation R01 (coordinator audit attempt 1 → REWORK)
 

@@ -176,7 +176,9 @@ document.addEventListener('DOMContentLoaded', () => {
   let bones;
   let framingMode = 'full';
   let bounds;
-  let halfHeight = camera.top;
+  let baseHalfHeight = camera.top;
+  let viewportWidth;
+  let viewportHeight;
   let baseYaw;
   let boneSign;
   let armPose;
@@ -563,9 +565,8 @@ document.addEventListener('DOMContentLoaded', () => {
     appliedFraming = framingMode;
     const framing = frameAvatar(bounds, framingMode);
     camera.position.y = framing.centerY;
-    halfHeight = framing.halfHeight;
-    camera.top = halfHeight;
-    camera.bottom = -halfHeight;
+    baseHalfHeight = framing.halfHeight;
+    camera.top = baseHalfHeight;
     resize();
     if (render && renderer && loadedFrame) renderer.render(scene, camera);
   }
@@ -574,14 +575,24 @@ document.addEventListener('DOMContentLoaded', () => {
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
     if (width && height) {
+      viewportWidth = width;
+      viewportHeight = height;
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 3));
       renderer.setSize(width, height, false);
-      const halfWidth = halfHeight * width / height;
+    }
+    setCameraHalfHeight(camera.top);
+    camera.updateMatrixWorld();
+  }
+
+  function setCameraHalfHeight(halfHeight) {
+    camera.top = halfHeight;
+    camera.bottom = -halfHeight;
+    if (viewportWidth && viewportHeight) {
+      const halfWidth = halfHeight * viewportWidth / viewportHeight;
       camera.left = -halfWidth;
       camera.right = halfWidth;
     }
     camera.updateProjectionMatrix();
-    camera.updateMatrixWorld();
   }
 
   function sendMotion(state, id) {
@@ -625,7 +636,7 @@ document.addEventListener('DOMContentLoaded', () => {
     return {clip, rotations, hipsY, restY: normalizedRest.hips.position[1]};
   }
 
-  function clipFits(clip, prepared) {
+  function requiredHalfHeight(clip, prepared) {
     const {rotations, hipsY, restY} = prepared;
     const sceneRoot = vrm.scene;
     const bone = (name) => vrm.humanoid.getNormalizedBoneNode(name);
@@ -639,10 +650,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const savedY = bones.hips.position.y;
     const sceneY = sceneRoot.position.y;
     const {y: sceneYaw, z: sceneRoll} = sceneRoot.rotation;
-    const top = camera.position.y + camera.top;
-    const handLimit = camera.right - 0.05;
+    const inverseAspect = baseHalfHeight / camera.right;
     const span = bounds.headY - bounds.hipsY;
     const point = new Vector3();
+    let required = 0;
     try {
       sceneRoot.position.y = 0;
       sceneRoot.rotation.y = baseYaw;
@@ -661,10 +672,13 @@ document.addEventListener('DOMContentLoaded', () => {
         sceneRoot.updateMatrixWorld(true);
         for (const node of sampleNodes) {
           point.setFromMatrixPosition(node.matrixWorld);
-          if (point.y + 0.08 > top || (node !== bones.head && Math.abs(point.x) > handLimit)) return false;
+          required = Math.max(required, point.y + 0.08 - camera.position.y);
+          if (appliedFraming === 'full' && node !== bones.head) {
+            required = Math.max(required, (Math.abs(point.x) + 0.05) * inverseAspect);
+          }
         }
       }
-      return true;
+      return required;
     } finally {
       for (const [node, rotation] of saved) node.quaternion.copy(rotation);
       bones.hips.position.y = savedY;
@@ -683,7 +697,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (guard?.widthKey !== widthKey) {
       if (guard) {
         for (const [original, variant] of guard.variants) {
-          if (variant && variant !== original) mixer.uncacheClip(variant);
+          if (variant.clip !== original) mixer.uncacheClip(variant.clip);
         }
       }
       guard = {widthKey, variants: new Map()};
@@ -691,9 +705,13 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     const {variants} = guard;
     if (variants.has(clip)) return variants.get(clip);
-    if (clipFits(clip, prepared)) {
-      variants.set(clip, clip);
-      return clip;
+    const maxZoom = 1.35;
+    const maxHalfHeight = baseHalfHeight * maxZoom;
+    let required = requiredHalfHeight(clip, prepared);
+    if (required <= maxHalfHeight) {
+      const variant = {clip, zoom: Math.max(1, required / baseHalfHeight)};
+      variants.set(clip, variant);
+      return variant;
     }
     const guarded = clip.clone();
     const armTracks = rotations.flatMap(({name, rest, track}, index) => {
@@ -710,15 +728,13 @@ document.addEventListener('DOMContentLoaded', () => {
           blendQuat(rotation, rest, rotation, factor / 10).toArray(adjusted, offset);
         }
       }
-      if (clipFits(guarded, prepared)) {
-        variants.set(clip, guarded);
-        motionError(`Motion ${id} was adjusted to fit ${appliedFraming} framing`);
-        return guarded;
-      }
+      required = requiredHalfHeight(guarded, prepared);
+      if (required <= maxHalfHeight) break;
     }
-    variants.set(clip, null);
-    motionError(`Motion ${id} does not fit ${appliedFraming} framing`);
-    return null;
+    const variant = {clip: guarded, zoom: maxZoom};
+    variants.set(clip, variant);
+    if (required > maxHalfHeight) motionError(`Motion ${id} exceeds ${appliedFraming} framing at maximum zoom`);
+    return variant;
   }
 
   function cancelPendingMotion() {
@@ -745,12 +761,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function startMotion({id, prepared}) {
-    const clip = guardedClip(id, prepared);
-    if (!clip) {
-      scheduler.finished(id);
-      sendMotion('cancelled', id);
-      return;
-    }
+    const {clip, zoom} = guardedClip(id, prepared);
     const action = mixer.clipAction(clip);
     const rotations = prepared.rotations.map(({bone, rest}) => ({
       bone, rest, procedural: new Quaternion(), sample: bone.quaternion.clone(),
@@ -759,7 +770,7 @@ document.addEventListener('DOMContentLoaded', () => {
     action.clampWhenFinished = true;
     action.play();
     playingMotion = {
-      id, action, rotations, hipsY: prepared.hipsY, restY: prepared.restY,
+      id, action, rotations, zoom, hipsY: prepared.hipsY, restY: prepared.restY,
       chestAnimated: rotations.some(({bone}) => bone === bones.chest),
       sampleY: bones.hips.position.y, phase: 'in', phaseAt: elapsed, weight: 0,
     };
@@ -780,6 +791,8 @@ document.addEventListener('DOMContentLoaded', () => {
     action.stop();
     for (const {bone, rest} of rotations) bone.quaternion.copy(rest);
     if (hipsY) bones.hips.position.y = restY;
+    if (appliedFraming !== framingMode) applyFraming(false);
+    else if (camera.top !== baseHalfHeight) setCameraHalfHeight(baseHalfHeight);
     if (!pendingMotion || pendingMotion.id !== id) scheduler.finished(id);
     sendMotion(state, id);
   }
@@ -801,7 +814,6 @@ document.addEventListener('DOMContentLoaded', () => {
       playingMotion.weight = weight;
       if (phase !== 'out' || weight > 0) return weight;
       finishMotion(endState);
-      if (appliedFraming !== framingMode) applyFraming(false);
     }
     if (!busy && !reducedMotion && pendingMotion?.prepared) {
       const selection = pendingMotion;
@@ -876,9 +888,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (weight > 0) {
       try {
         applyClip(dt, weight);
+        const halfHeight = baseHalfHeight * (1 + (playingMotion.zoom - 1) * weight);
+        if (camera.top !== halfHeight) setCameraHalfHeight(halfHeight);
       } catch (error) {
         finishMotion('cancelled');
-        if (appliedFraming !== framingMode) applyFraming(false);
         motionError(error);
         weight = 0;
         poseBody(idle, bounce, headPitch, reducedMotion, weight);
