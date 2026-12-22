@@ -48,6 +48,13 @@ TradeNotional? resolveOrderNotional(ExchangeOrder order) {
     return null;
   }
 
+  if (order.key.exchange == ExchangeId.binance &&
+      !order.key.nativeId.endsWith('USDT') &&
+      !order.key.nativeId.endsWith('USDC') &&
+      !order.key.nativeId.endsWith('FDUSD')) {
+    return null;
+  }
+
   final price =
       _parsePositiveAmount(order.average) ?? _parsePositiveAmount(order.price);
   final size =

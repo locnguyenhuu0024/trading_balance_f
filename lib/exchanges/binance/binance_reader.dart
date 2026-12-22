@@ -204,6 +204,8 @@ class BinanceReader {
             final symbol = '${row['symbol']}';
             final info = instruments[symbol];
             final isolated = match == null ? null : match['isolated'];
+            final rawSide = _s(row['positionSide']);
+            final amount = _n(row['positionAmt']);
             return ExchangePosition(
               key: InstrumentKey(
                 exchange: ExchangeId.binance,
@@ -213,7 +215,11 @@ class BinanceReader {
                 quote: info?['quote'],
               ),
               productLabel: 'SWAP',
-              side: _s(row['positionSide']),
+              side: switch (rawSide) {
+                'LONG' => 'LONG',
+                'SHORT' => 'SHORT',
+                _ => amount > 0 ? 'LONG' : 'SHORT',
+              },
               size: _s(row['positionAmt']),
               entry: _s(row['entryPrice']),
               mark: _s(row['markPrice']),
@@ -318,6 +324,19 @@ class BinanceReader {
           );
           _check(generation);
           for (final row in response.data as List) {
+            double? average;
+            if (product == 'SWAP') {
+              average = _n(row['avgPrice']);
+            } else {
+              final quote = _n(row['cummulativeQuoteQty']);
+              final filled = _n(row['executedQty']);
+              if (quote.isFinite &&
+                  quote > 0 &&
+                  filled.isFinite &&
+                  filled > 0) {
+                average = quote / filled;
+              }
+            }
             orders.add(
               ExchangeOrder(
                 id: '${row['orderId']}',
@@ -330,6 +349,9 @@ class BinanceReader {
                 type: _s(row['type']),
                 side: _s(row['side']),
                 price: _s(row['price']),
+                average: average != null && average.isFinite && average > 0
+                    ? average.toString()
+                    : null,
                 quantity: _s(row['origQty']),
                 filled: _s(row['executedQty']),
                 state: _s(row['status']),

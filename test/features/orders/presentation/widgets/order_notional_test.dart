@@ -5,6 +5,29 @@ import 'package:trading_balance_f/features/orders/data/okx_position_model.dart';
 import 'package:trading_balance_f/features/orders/presentation/widgets/order_notional.dart';
 
 void main() {
+  test('Binance fill notional requires a supported USD quote', () {
+    for (final (symbol, average, filled, expected) in [
+      ('ETHBTC', '0.05', '1', null),
+      ('SOLUSDT', '55.1', '2', 110.2),
+    ]) {
+      final notional = resolveOrderNotional(
+        ExchangeOrder(
+          id: '',
+          key: InstrumentKey(
+            exchange: ExchangeId.binance,
+            product: 'SPOT',
+            nativeId: symbol,
+          ),
+          productLabel: 'SPOT',
+          price: '0',
+          average: average,
+          filled: filled,
+        ),
+      );
+      expect(notional?.usdAmount, expected);
+    }
+  });
+
   test('parses notional values from OKX position and order payloads', () {
     final position = OkxPosition.fromJson(<String, dynamic>{
       'instId': 'BTC-USDT-SWAP',

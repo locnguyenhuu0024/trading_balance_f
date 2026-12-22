@@ -169,6 +169,13 @@ void main() {
           return [
             {'symbol': 'BTCUSDT', 'positionSide': 'LONG', 'positionAmt': '1'},
             {'symbol': 'ETHUSDT', 'positionSide': 'SHORT', 'positionAmt': '-1'},
+            {'symbol': 'SOLUSDT', 'positionSide': 'BOTH', 'positionAmt': '0.5'},
+            {
+              'symbol': 'ADAUSDT',
+              'positionSide': 'BOTH',
+              'positionAmt': '-0.5',
+            },
+            {'symbol': 'XRPUSDT', 'positionAmt': '0.5'},
           ];
         case '/fapi/v2/account':
           return {
@@ -180,6 +187,7 @@ void main() {
                 'isolated': true,
               },
               {'symbol': 'ETHUSDT', 'positionSide': 'SHORT'},
+              {'symbol': 'SOLUSDT', 'positionSide': 'BOTH', 'leverage': '3'},
             ],
           };
         case '/fapi/v1/exchangeInfo':
@@ -197,8 +205,16 @@ void main() {
     expect(positions.first.leverage, '5');
     expect(positions.first.marginMode, 'isolated');
     expect(positions.first.key.base, 'BTC');
-    expect(positions.last.leverage, isNull);
-    expect(positions.last.marginMode, isNull);
+    expect(positions[1].leverage, isNull);
+    expect(positions[1].marginMode, isNull);
+    expect(positions.map((position) => position.side), [
+      'LONG',
+      'SHORT',
+      'LONG',
+      'SHORT',
+      'LONG',
+    ]);
+    expect(positions[2].leverage, '3');
   });
   test('isolated margin maps pair fields and pending order query', () async {
     final t = Transport((r) {

@@ -36,6 +36,38 @@ Widget _historyApp(OkxOrder order, double textScale) {
 }
 
 void main() {
+  for (final (price, average, label) in [
+    ('0', '55.1', 'Giá khớp TB: 55.10'),
+    ('100', '99', 'Giá: 100.00'),
+    ('0', '', 'Giá: --'),
+  ]) {
+    testWidgets('history displays $label at large text scale', (tester) async {
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 900);
+      await tester.pumpWidget(
+        _historyApp(
+          OkxOrder(
+            instId: 'BTC-USDT-SWAP',
+            instType: 'SWAP',
+            ordId: 'history-price',
+            ordType: price == '0' ? 'market' : 'limit',
+            px: price,
+            avgPx: average,
+            state: 'filled',
+          ),
+          2,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.text(label), findsOneWidget);
+      expect(find.text('Giá: 0.00'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets(
     'history headers group compact instrument, type, side, and leverage across phone sizes and scales',
     (tester) async {

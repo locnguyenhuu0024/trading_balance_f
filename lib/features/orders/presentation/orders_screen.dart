@@ -1321,7 +1321,9 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
               rowName: 'price',
               label: 'Giá',
               value: Text(
-                formatAdaptiveNumber((order.price ?? '')),
+                (double.tryParse(order.price ?? '') ?? 0) > 0
+                    ? formatAdaptiveNumber(order.price ?? '')
+                    : '--',
                 maxLines: 1,
                 softWrap: false,
                 style: TextStyle(
@@ -1564,11 +1566,21 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                     ),
                   ],
                 );
+                final price = order.price ?? '';
+                final average = order.average ?? '';
+                final String priceText;
+                if ((double.tryParse(price) ?? 0) > 0) {
+                  priceText = 'Giá: ${formatAdaptiveNumber(price)}';
+                } else if ((double.tryParse(average) ?? 0) > 0) {
+                  priceText = 'Giá khớp TB: ${formatAdaptiveNumber(average)}';
+                } else {
+                  priceText = 'Giá: --';
+                }
                 final values = Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Text(
-                      'Giá: ${formatAdaptiveNumber((order.price ?? ''))}',
+                      priceText,
                       style: TextStyle(
                         fontWeight: FontWeight.w500,
                         fontSize: 12,

@@ -216,6 +216,45 @@ void main() {
     }
   });
 
+  for (final product in ['SWAP', 'SPOT', 'MARGIN']) {
+    test('$product history uses only positive finite fill data', () async {
+      final fills = product == 'SWAP'
+          ? [
+              {'avgPrice': '55.1'},
+              {'avgPrice': '0'},
+              {'avgPrice': 'Infinity'},
+            ]
+          : [
+              {'cummulativeQuoteQty': '110.2', 'executedQty': '2'},
+              {'cummulativeQuoteQty': '-1', 'executedQty': '2'},
+              {'cummulativeQuoteQty': '110.2', 'executedQty': '0'},
+              {'cummulativeQuoteQty': '110.2', 'executedQty': 'Infinity'},
+            ];
+      final transport = HistoryTransport((r) async {
+        if (r.uri.path.endsWith('/time')) return time();
+        if (history(r)) {
+          return [
+            for (final (index, fill) in fills.indexed)
+              {
+                'symbol': 'SOLUSDT',
+                'orderId': index,
+                'type': 'MARKET',
+                'price': '0',
+                ...fill,
+              },
+          ];
+        }
+        throw StateError('Unexpected ${r.uri.path}');
+      });
+      final result = await make(transport).readHistory(product, ['SOLUSDT']);
+      expect(result.issues, isEmpty);
+      expect(result.map((order) => order.average), [
+        '55.1',
+        for (final _ in fills.skip(1)) null,
+      ]);
+    });
+  }
+
   test('empty history performs no requests', () async {
     final transport = HistoryTransport((r) async => time());
     expect(await make(transport).readHistory('ALL', []), isEmpty);

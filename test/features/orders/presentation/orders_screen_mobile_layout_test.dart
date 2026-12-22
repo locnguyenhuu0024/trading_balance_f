@@ -155,6 +155,23 @@ void _expectTopAlignedNotional(
 }
 
 void main() {
+  testWidgets('pending order with zero price shows a dash', (tester) async {
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    tester.view.devicePixelRatio = 1;
+    final container = await _pumpOrder(
+      tester,
+      order: _order(px: '0'),
+      width: 320,
+      textScale: 2,
+      isDark: false,
+    );
+    addTearDown(container.dispose);
+    _expectRowText(tester, 'price', '--');
+    expect(tester.takeException(), isNull);
+    await _clear(tester);
+  });
+
   testWidgets(
     'pending order header and detail rows stay readable across phone sizes, scales, and themes',
     (tester) async {
