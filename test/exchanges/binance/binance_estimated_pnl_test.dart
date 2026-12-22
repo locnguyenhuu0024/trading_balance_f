@@ -12,6 +12,45 @@ void main() {
     valueUsdt: '440',
   );
   const cost = CostState(quantity: 1, cost: 100);
+  test('D-004: failed history with no estimate takes precedence', () {
+    final row = estimatedBalance(
+      const BinanceCostView(
+        symbols: {'Spot:BTCUSDT': BinanceSymbolCost(CostState(), stale: true)},
+      ),
+      true,
+      balance,
+    )!;
+    expect(estimatedPnlText(row), 'Không tải được lịch sử giao dịch');
+  });
+
+  test('D-005: Assets formats the average in the selected currency', () {
+    final row = estimatedBalance(
+      const BinanceCostView(
+        symbols: {
+          'Spot:BTCUSDT': BinanceSymbolCost(
+            CostState(quantity: 1e7, cost: 81.2),
+            completed: true,
+          ),
+        },
+      ),
+      true,
+      const AssetBalance(
+        wallet: 'Spot',
+        asset: 'BTC',
+        total: '10000000',
+        valueUsdt: '100',
+      ),
+    )!;
+    expect(
+      estimatedPnlText(row),
+      startsWith('Giá vốn TB 0.00000812 · Ước tính '),
+    );
+    expect(
+      estimatedPnlText(row, rate: 25400, unit: 'đ'),
+      startsWith('Giá vốn TB 0.206248 · Ước tính '),
+    );
+  });
+
   test('missing symbol waits for the active run to finish', () {
     const balance = AssetBalance(
       wallet: 'Spot',

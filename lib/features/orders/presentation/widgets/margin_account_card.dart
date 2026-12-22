@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../../../core/exchange/exchange_models.dart';
+import '../../../../core/formatting/adaptive_number_format.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/pnl_color.dart';
 import '../../../../core/widgets/crypto_icon.dart';
@@ -24,11 +25,13 @@ class MarginAccountCard extends StatelessWidget {
     super.key,
     required this.row,
     this.estimate,
+    this.hidden = false,
     this.rate = 1,
     this.unit = 'USDT',
   });
   final MarginAccountRow row;
   final EstimatedPnlRow? estimate;
+  final bool hidden;
   final double rate;
   final String unit;
 
@@ -39,8 +42,16 @@ class MarginAccountCard extends StatelessWidget {
     final palette = AppPalette.forBrightness(
       Theme.of(context).brightness == Brightness.dark,
     );
-    final e = estimate?.estimate;
-    final percentage = estimate?.percentage;
+    final estimateRow = estimate;
+    final e = estimateRow?.estimate;
+    final percentage = estimateRow?.percentage;
+    final message = estimateRow?.message;
+    final estimateDetails = [
+      if (e != null && e.ratio < 0.999999)
+        'tính trên ${(e.ratio * 100).toStringAsFixed(0)}% lượng',
+      if (e != null && estimateRow!.stale) 'chưa cập nhật',
+      if (message != null && message.isNotEmpty) message,
+    ];
     final pair = isolated
         ? (key.base != null && key.quote != null
               ? '${key.base}/${key.quote}'
@@ -121,7 +132,7 @@ class MarginAccountCard extends StatelessWidget {
                 ),
               ],
             ),
-            if (e != null) ...[
+            if (e != null && !hidden) ...[
               const SizedBox(height: 8),
               Wrap(
                 crossAxisAlignment: WrapCrossAlignment.end,
@@ -151,15 +162,28 @@ class MarginAccountCard extends StatelessWidget {
                 ],
               ),
               detail('Lãi/lỗ ước tính'),
-              detail(
-                'Giá vốn TB ${(e.average * rate).toStringAsFixed(2)}${e.ratio < 0.999999 ? ' · tính trên ${(e.ratio * 100).toStringAsFixed(0)}% lượng' : ''}${estimate!.stale ? ' · chưa cập nhật' : ''}${estimate!.message != null ? ' · ${estimate!.message}' : ''}',
-              ),
-            ] else if (estimate?.message != null) ...[
+            ],
+            if (estimateRow != null) ...[
               const SizedBox(height: 8),
-              Text(
-                estimate!.message!,
-                style: TextStyle(fontSize: 13, color: palette.muted),
+              Wrap(
+                spacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  detail('Giá vào TB'),
+                  Text(
+                    e == null
+                        ? '—'
+                        : formatAdaptiveNumber(e.average.toString()),
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: palette.ink,
+                    ),
+                  ),
+                ],
               ),
+              if (estimateDetails.isNotEmpty)
+                detail(estimateDetails.join(' · ')),
             ],
             Divider(height: 16, color: palette.border),
             Table(

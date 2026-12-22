@@ -1,4 +1,5 @@
 import '../../core/exchange/exchange_models.dart';
+import '../../core/formatting/adaptive_number_format.dart';
 import 'binance_cost_basis.dart';
 import 'binance_trade_history.dart';
 
@@ -63,7 +64,9 @@ EstimatedPnlRow? _row(
       : usable.coveredQuantity * usable.average;
   return EstimatedPnlRow(
     usable,
-    !entry.completed
+    usable == null && entry.stale
+        ? 'Không tải được lịch sử giao dịch'
+        : !entry.completed
         ? 'Đang tải lịch sử'
         : usable == null
         ? 'Chưa đủ dữ liệu giá vốn'
@@ -213,7 +216,7 @@ String estimatedPnlText(
         ? null
         : e.profit / row.capital! * 100;
     parts.add(
-      'Giá vốn TB ${(e.average * rate).toStringAsFixed(2)} · Ước tính ${signed(e.profit * rate)} $unit${percentage == null ? '' : ' (${signed(percentage)}%)'}',
+      'Giá vốn TB ${formatAdaptiveNumber((e.average * rate).toString())} · Ước tính ${signed(e.profit * rate)} $unit${percentage == null ? '' : ' (${signed(percentage)}%)'}',
     );
     if (e.ratio < 0.999999) {
       parts.add('tính trên ${(e.ratio * 100).toStringAsFixed(0)}% lượng');

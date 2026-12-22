@@ -195,7 +195,7 @@ void main() {
   }
 
   testWidgets(
-    'margin estimates hide and account polling does not run history',
+    'W2 and W3: margin entry stays in USDT and polling skips history',
     (tester) async {
       final controller = _CostController();
       final adapter = _Fake(
@@ -249,15 +249,22 @@ void main() {
           child: const MaterialApp(home: OrdersScreen()),
         ),
       );
+      container.read(currencyProvider.notifier).state = 'VNĐ';
       await _pumpChip(tester);
-      expect(find.textContaining('Giá vốn TB 100.00'), findsOneWidget);
+      expect(find.text('Giá vào TB'), findsOneWidget);
+      expect(find.text('100.00'), findsOneWidget);
+      expect(find.text('+254000.00 đ'), findsOneWidget);
+      expect(find.text('(+10.00%)'), findsOneWidget);
       expect(controller.runs, 1);
       await tester.pump(const Duration(seconds: 6));
       await _pumpChip(tester);
       expect(controller.runs, 1);
       container.read(hideBalanceProvider.notifier).state = true;
       await tester.pump();
-      expect(find.textContaining('Giá vốn TB'), findsNothing);
+      expect(find.text('Giá vào TB'), findsOneWidget);
+      expect(find.text('100.00'), findsOneWidget);
+      expect(find.text('+254000.00 đ'), findsNothing);
+      expect(find.text('(+10.00%)'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
       container.dispose();
     },
@@ -305,8 +312,90 @@ void main() {
       tester.widget<Text>(find.text('(-41.00%)')).style?.color,
       PnlColors.lightNegative,
     );
-    expect(find.textContaining('Giá vốn TB 100.00'), findsOneWidget);
+    expect(find.text('Giá vào TB'), findsOneWidget);
+    expect(find.text('100.00'), findsOneWidget);
   });
+  for (final (id, holding, cost, stale, average, message) in [
+    (
+      'W1',
+      '10000000',
+      const CostState(quantity: 1e7, cost: 81.2),
+      false,
+      '0.00000812',
+      null,
+    ),
+    (
+      'W4',
+      '1',
+      const CostState(),
+      true,
+      '—',
+      'Không tải được lịch sử giao dịch',
+    ),
+    ('W5', '1', const CostState(), false, '—', 'Chưa đủ dữ liệu giá vốn'),
+    (
+      'W6',
+      '-2',
+      const CostState(quantity: -2, cost: 199.8, isMargin: true),
+      false,
+      '99.90',
+      null,
+    ),
+  ]) {
+    testWidgets('$id: margin entry price or missing history reason', (
+      tester,
+    ) async {
+      final row = MarginAccountRow(
+        key: const InstrumentKey(
+          exchange: ExchangeId.binance,
+          product: 'MARGIN',
+          nativeId: 'BTCUSDT',
+          base: 'BTC',
+          quote: 'USDT',
+        ),
+        baseNet: holding,
+        indexPrice: '90',
+      );
+      final view = BinanceCostView(
+        symbols: {
+          'Isolated Margin:BTCUSDT': BinanceSymbolCost(
+            cost,
+            completed: !stale,
+            stale: stale,
+          ),
+        },
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MarginAccountCard(
+              row: row,
+              estimate: estimatedMargin(
+                view,
+                true,
+                row,
+                const AccountSnapshot(),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Giá vào TB'), findsOneWidget);
+      final value = tester.widget<Text>(
+        find.descendant(
+          of: find.ancestor(
+            of: find.text('Giá vào TB'),
+            matching: find.byType(Wrap),
+          ),
+          matching: find.text(average),
+        ),
+      );
+      expect(value.style?.fontSize, 14);
+      expect(value.style?.fontWeight, FontWeight.w700);
+      expect(value.style?.color, AppPalette.light.ink);
+      if (message != null) expect(find.text(message), findsOneWidget);
+    });
+  }
   testWidgets('margin profit, missing capital, messages and sparse rows', (
     tester,
   ) async {
@@ -416,6 +505,7 @@ void main() {
     expect(find.text('ETH-USDT'), findsOneWidget);
     expect(find.text('Isolated Margin'), findsOneWidget);
     expect(find.textContaining('—'), findsWidgets);
+    expect(find.text('Giá vào TB'), findsNothing);
     expect(find.text('Lãi/lỗ ước tính'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(

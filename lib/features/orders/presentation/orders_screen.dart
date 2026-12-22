@@ -494,10 +494,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                     children: [
                       if (notice != null) notice,
                       ...rows.map((row) {
-                        final estimate =
-                            account != null &&
-                                costView != null &&
-                                !isBalanceHidden
+                        final estimate = account != null && costView != null
                             ? estimatedMargin(
                                 costView,
                                 _costFinished,
@@ -509,6 +506,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                         return MarginAccountCard(
                           row: row,
                           estimate: estimate,
+                          hidden: isBalanceHidden,
                           rate: vnd ? exchangeRate : 1,
                           unit: vnd ? 'đ' : 'USDT',
                         );
