@@ -291,12 +291,6 @@ class _FractalScreenState extends ConsumerState<FractalScreen> {
       }
     }
 
-    if (maxHigh != null && data.currentPrice > maxHigh) {
-      maxHigh = data.currentPrice;
-    }
-    if (minLow != null && data.currentPrice < minLow) {
-      minLow = data.currentPrice;
-    }
     final openPriceText = openPrice != null
         ? formatAdaptiveNumber(openPrice.toString())
         : '--';
@@ -392,7 +386,9 @@ class _FractalScreenState extends ConsumerState<FractalScreen> {
           LayoutBuilder(
             builder: (context, constraints) {
               final currentPrice = Text(
-                '\$${formatAdaptiveNumber(data.currentPrice.toString())}',
+                data.currentPrice == null
+                    ? '--'
+                    : '\$${formatAdaptiveNumber(data.currentPrice.toString())}',
                 style: TextStyle(
                   color: textColor,
                   fontSize: 15,

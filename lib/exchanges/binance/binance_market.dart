@@ -1,3 +1,5 @@
+import 'package:dio/dio.dart';
+
 import '../../core/exchange/market_source.dart';
 import '../../features/support_resistance/domain/level_calculator.dart';
 import '../../features/support_resistance/domain/models.dart';
@@ -200,15 +202,27 @@ class BinanceMarket implements MarketSource {
       '1Mutc' => '1M',
       _ => throw ArgumentError.value(bar, 'bar'),
     };
-    final response = await client.get(
-      '/api/v3/klines',
-      queryParameters: {
-        'symbol': _symbol('${coin.toUpperCase()}USDT'),
-        'interval': interval,
-        'limit': limit,
-        'endTime': endTime - 1,
-      },
-    );
+    if (!RegExp(r'^[A-Z0-9]+$').hasMatch(coin.toUpperCase())) {
+      throw UnknownInstrumentException(coin);
+    }
+    final Response<dynamic> response;
+    try {
+      response = await client.get(
+        '/api/v3/klines',
+        queryParameters: {
+          'symbol': _symbol('${coin.toUpperCase()}USDT'),
+          'interval': interval,
+          'limit': limit,
+          'endTime': endTime - 1,
+        },
+      );
+    } on DioException catch (error) {
+      final body = error.response?.data;
+      if (body is Map && '${body['code']}' == '-1121') {
+        throw UnknownInstrumentException(coin);
+      }
+      rethrow;
+    }
     return (response.data as List).reversed
         .map((row) => (row as List).map((value) => value.toString()).toList())
         .toList();

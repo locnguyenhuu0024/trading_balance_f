@@ -62,26 +62,48 @@ class SupportResistanceRepository implements MarketSource {
     required int limit,
     required int endTime,
   }) async {
-    final current = endTime > clock().millisecondsSinceEpoch;
-    final endpoints = current
-        ? ['/api/v5/market/candles', '/api/v5/market/history-candles']
-        : ['/api/v5/market/history-candles', '/api/v5/market/candles'];
-    for (final endpoint in endpoints) {
-      final response = await _client.get(
-        endpoint,
-        queryParameters: {
-          'instId': '$coin-USDT',
-          'bar': bar,
-          'limit': limit,
-          'after': endTime.toString(),
-        },
-      );
-      if (response.data['code'] == '0') {
-        final rows = (response.data['data'] as List).cast<List<dynamic>>();
+    if (!RegExp(r'^[A-Z0-9]+$').hasMatch(coin.toUpperCase())) {
+      throw UnknownInstrumentException(coin);
+    }
+    // The history endpoint can lag, so it only leads for older ranges.
+    final recent =
+        endTime >
+        clock().subtract(const Duration(days: 2)).millisecondsSinceEpoch;
+    const history = '/api/v5/market/history-candles';
+    try {
+      for (final endpoint
+          in recent ? [candlesEndpoint, history] : [history, candlesEndpoint]) {
+        final response = await _get(
+          endpoint,
+          queryParameters: {
+            'instId': '${coin.toUpperCase()}-USDT',
+            'bar': bar,
+            'limit': limit,
+            'after': endTime.toString(),
+          },
+        );
+        final rows = _dataItems(response, endpoint).cast<List<dynamic>>();
         if (rows.isNotEmpty) return rows;
       }
+      return [];
+    } on SupportResistanceRepositoryException catch (error) {
+      final cause = error.cause;
+      if (cause is OkxDataException &&
+          cause.code == 'okx_api_error' &&
+          !await _hasSpotPair(coin)) {
+        throw UnknownInstrumentException(coin);
+      }
+      rethrow;
     }
-    return [];
+  }
+
+  Future<bool> _hasSpotPair(String coin) async {
+    final instruments = await getInstruments(
+      marketMode: SupportResistanceMarketMode.spot,
+    );
+    return instruments.any(
+      (item) => item.instrumentId == '${coin.toUpperCase()}-USDT',
+    );
   }
 
   @override

@@ -1,16 +1,16 @@
 // File Name: fractal_model.dart
 // File Path: lib/features/fractal_tracker/data/fractal_model.dart
 
+import 'dart:math' as math;
+
 class QuarterData {
-  final String name; // Q1, Q2, Q3, Q4
+  final String name; // 1..4, Q1..Q4 for a year
   DateTime? startTime;
+  DateTime? endTime;
   double? open;
   double? close;
   double? high;
   double? low;
-
-  int? oldestTs;
-  int? newestTs;
 
   bool hasAbsoluteHigh = false;
   bool hasAbsoluteLow = false;
@@ -21,9 +21,9 @@ class QuarterData {
   bool get isGreen => (close ?? 0) >= (open ?? 0);
 }
 
-// THÊM MỚI: Cấu trúc Nến nhỏ (Dùng cho Nến Ngày trong Tháng, hoặc Nến Tháng trong Năm)
+/// One day of a month, or one month of a year.
 class SubCandle {
-  final String label; // Ví dụ: "1", "2", "3" (Ngày) hoặc "1", "2", "12" (Tháng)
+  final String label;
   final double open;
   final double high;
   final double low;
@@ -37,13 +37,27 @@ class SubCandle {
 class FractalData {
   final String timeframeLabel;
   final List<QuarterData> quarters;
-  final double currentPrice;
-  final List<SubCandle> subCandles; // THÊM MỚI: Danh sách các nến nhỏ
+
+  /// Close of the newest candle in the period; null without candles.
+  final double? currentPrice;
+  final List<SubCandle> subCandles;
 
   FractalData({
     required this.timeframeLabel,
     required this.quarters,
     required this.currentPrice,
-    this.subCandles = const [], // Mặc định là rỗng
+    this.subCandles = const [],
   });
+
+  Iterable<QuarterData> get _filled =>
+      quarters.where((quarter) => !quarter.isEmpty);
+
+  bool get isEmpty => _filled.isEmpty;
+
+  /// Open of the whole period.
+  double? get openPrice => _filled.firstOrNull?.open;
+  double? get high =>
+      isEmpty ? null : _filled.map((quarter) => quarter.high!).reduce(math.max);
+  double? get low =>
+      isEmpty ? null : _filled.map((quarter) => quarter.low!).reduce(math.min);
 }

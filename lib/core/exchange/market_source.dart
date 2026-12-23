@@ -14,6 +14,15 @@ class MarketRow {
 
 typedef RawCandle = List<dynamic>;
 
+/// The exchange has no spot USDT pair for [coin].
+class UnknownInstrumentException implements Exception {
+  const UnknownInstrumentException(this.coin);
+  final String coin;
+
+  @override
+  String toString() => 'UnknownInstrumentException: $coin';
+}
+
 abstract class MarketSource {
   Future<List<MarketRow>> topTickers(String product);
   Future<List<SupportResistanceInstrument>> getInstruments({
@@ -33,6 +42,10 @@ abstract class MarketSource {
     required String instrumentId,
     required SupportResistanceTimeframe timeframe,
   });
+
+  /// Spot candles that open before [endTime], newest first. Returns an empty
+  /// list when there are none and throws [UnknownInstrumentException] when the
+  /// pair does not exist. Other failures are thrown, never returned as empty.
   Future<List<RawCandle>> fractalCandles({
     required String coin,
     required String bar,

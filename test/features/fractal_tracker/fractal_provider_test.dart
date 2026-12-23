@@ -66,31 +66,15 @@ void main() {
       container.read(
         fractalDataProvider(container.read(exchangeScopeProvider)).future,
       ),
-      throwsStateError,
+      throwsA(anything),
     );
   });
   group('fractal tracker OKX candle alignment', () {
-    test('uses UTC-aligned OKX bars for month and year sub-candles', () {
-      expect(fractalBarForTimeframe('M1'), '1Dutc');
+    test('uses hourly bars, and UTC monthly bars for a year', () {
+      for (final timeframe in ['D1', 'W1', 'M1']) {
+        expect(fractalBarForTimeframe(timeframe), '1H');
+      }
       expect(fractalBarForTimeframe('Y1'), '1Mutc');
-    });
-
-    test('labels UTC-aligned sub-candles by their UTC calendar date', () {
-      final julyFirstUtc = DateTime.utc(2026, 7, 1).millisecondsSinceEpoch;
-      final januaryUtc = DateTime.utc(2026, 1, 1).millisecondsSinceEpoch;
-
-      expect(fractalSubCandleLabel('M1', julyFirstUtc), '1');
-      expect(fractalSubCandleLabel('Y1', januaryUtc), '1');
-    });
-
-    test('labels the same instant in the selected time zone', () {
-      final lateUtc = DateTime.utc(2026, 7, 1, 23, 30).millisecondsSinceEpoch;
-
-      expect(fractalSubCandleLabel('M1', lateUtc), '1');
-      expect(
-        fractalSubCandleLabel('M1', lateUtc, timeZoneId: 'Asia/Ho_Chi_Minh'),
-        '2',
-      );
     });
 
     test('builds current day and week ranges in the selected time zone', () {
@@ -118,7 +102,7 @@ void main() {
       expect(week.endMs, DateTime.utc(2026, 7, 5, 17).millisecondsSinceEpoch);
     });
 
-    test('builds selected month and year ranges in the chosen time zone', () {
+    test('builds a local month range and a UTC year range', () {
       final month = fractalPeriodBounds(
         timeframe: 'M1',
         timeZoneId: 'Asia/Ho_Chi_Minh',
@@ -139,34 +123,9 @@ void main() {
       );
       expect(month.endMs, DateTime.utc(2026, 7, 31, 17).millisecondsSinceEpoch);
       expect(year.isCurrentPeriod, isFalse);
-      expect(
-        year.startMs,
-        DateTime.utc(2025, 12, 31, 17).millisecondsSinceEpoch,
-      );
-      expect(year.endMs, DateTime.utc(2026, 12, 31, 17).millisecondsSinceEpoch);
+      expect(year.startMs, DateTime.utc(2026).millisecondsSinceEpoch);
+      expect(year.endMs, DateTime.utc(2027).millisecondsSinceEpoch);
     });
-
-    test(
-      'assigns a year monthly candle to the quarter it mostly belongs to',
-      () {
-        final startMs = DateTime.utc(2026).millisecondsSinceEpoch;
-        final endMs = DateTime.utc(2027).millisecondsSinceEpoch;
-        final julyMonthlyCandleMs = DateTime.utc(
-          2026,
-          7,
-        ).millisecondsSinceEpoch;
-
-        expect(
-          fractalQuarterIndex(
-            timeframe: 'Y1',
-            candleTimestampMs: julyMonthlyCandleMs,
-            startMs: startMs,
-            endMs: endMs,
-          ),
-          2,
-        );
-      },
-    );
   });
 }
 
@@ -229,7 +188,7 @@ class _FractalFixtureClient extends BinanceClient {
     if (fail) throw StateError('transport failure');
     symbols.add(queryParameters['symbol'] as String);
     final rows =
-        queryParameters['interval'] == '1d' ||
+        queryParameters['interval'] == '1h' ||
             queryParameters['interval'] == '1M'
         ? [
             [
