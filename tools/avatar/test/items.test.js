@@ -33,10 +33,12 @@ test('resolves each item and combines visibility for Pixiv Sample', () => {
     [ids, ids, [clothes, footwear]],
     [[outfit, outfit, shoes, 'unknown'], [outfit, shoes], [clothes, footwear]],
   ]) {
-    assert.deepEqual(resolveOutfit(items, 'pixiv-sample'), {show: new Set(show), hide});
+    assert.deepEqual(resolveOutfit(items, 'pixiv-sample'), {
+      show: new Set(show), hide, coversBody: show.includes(outfit),
+    });
   }
   for (const target of ['donut-chan', 'unknown', 'constructor']) {
-    assert.deepEqual(resolveOutfit(ids, target), {show: new Set(), hide: []});
+    assert.deepEqual(resolveOutfit(ids, target), {show: new Set(), hide: [], coversBody: false});
   }
 });
 

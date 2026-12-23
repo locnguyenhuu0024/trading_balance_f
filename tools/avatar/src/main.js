@@ -1,5 +1,5 @@
 import {
-  AmbientLight, AnimationMixer, DirectionalLight, Group, LoadingManager, LoopOnce,
+  AmbientLight, AnimationMixer, BufferAttribute, DirectionalLight, Group, LoadingManager, LoopOnce,
   NumberKeyframeTrack, Object3D, OrthographicCamera, Quaternion, Scene, Skeleton,
   SkinnedMesh, Source, Vector3, WebGLRenderer,
 } from 'three';
@@ -7,6 +7,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {VRMLoaderPlugin, VRMUtils} from '@pixiv/three-vrm';
 import {createVRMAnimationClip, VRMAnimationLoaderPlugin, VRMLookAtQuaternionProxy} from '@pixiv/three-vrm-animation';
 import {blendQuat, clampHips, weightAt} from './blend.js';
+import {maskIndex} from './bodymask.js';
 import {connect, send} from './bridge.js';
 import {createAssembler} from './chunks.js';
 import {CLIP_BYTES} from './clips.js';
@@ -18,7 +19,8 @@ import {motion, step, targets} from './mood.js';
 import {MODELS, resolveModel} from './models.js';
 import {CLIPS, createMotionScheduler} from './motion.js';
 import {axisSign, restPose} from './pose.js';
-import {bindMatrix, boneKey, flipFor, flipLocal, planChain, primaryMaterial, rebindInverse} from './rebind.js';
+import {bindMatrix, bindShift, boneKey, cloneLocal, flipFor, flippedRest, planChain, primaryMaterial,
+  reboundInverse} from './rebind.js';
 import {colorize, luminance, parseHex, partForMaterial} from './recolor.js';
 
 const FRAME_MS = 1000 / 30;
@@ -85,26 +87,45 @@ function disposeDonor(scene, keptGroups) {
 function transferDonor(donor, target) {
   VRMUtils.removeUnnecessaryVertices(donor.scene);
   donor.scene.updateMatrixWorld(true);
-  target.scene.updateMatrixWorld(true);
 
   const flip = flipFor(donor.meta?.metaVersion, target.meta?.metaVersion);
   const mappedBones = new Map();
+  const targetRests = new Map();
   target.scene.traverse((object) => {
-    if (object.isBone && object.name.startsWith('J_Bip')) mappedBones.set(boneKey(object.name), object);
+    if (object.isBone && object.name.startsWith('J_Bip')) mappedBones.set(boneKey(object.name), {bone: object});
+    if (!object.isSkinnedMesh) return;
+    const {bones, boneInverses} = object.skeleton;
+    for (const [i, bone] of bones.entries()) {
+      if (boneInverses[i] && !targetRests.has(bone)) targetRests.set(bone, boneInverses[i].clone().invert());
+    }
   });
+  const rootBinding = {bone: target.scene, rest: bindMatrix(), shift: bindMatrix()};
   const boneAttachments = [];
+
+  function mappedBinding(source) {
+    const binding = mappedBones.get(boneKey(source.name));
+    if (!binding.rest) {
+      const rest = targetRests.get(binding.bone);
+      if (!rest) throw new Error(`No target bind inverse for ${source.name}`);
+      binding.rest = rest;
+      binding.shift = bindShift(rest, flippedRest(flip, source.matrixWorld));
+    }
+    return binding;
+  }
+
   function mapBone(bone) {
     for (const source of planChain(bone, (key) => mappedBones.has(key))) {
+      const parent = source.parent ? mappedBinding(source.parent) : rootBinding;
+      const {shift} = parent;
+      const rest = shift.clone().multiply(flippedRest(flip, source.matrixWorld));
       const copy = source.clone(false);
       copy.name = `donor:${source.name}`;
-      const {position, quaternion} = flipLocal(source.position, source.quaternion, flip);
-      copy.position.copy(position);
-      copy.quaternion.copy(quaternion);
-      const parent = source.parent && mappedBones.get(boneKey(source.parent.name));
-      boneAttachments.push([parent ?? target.scene, copy]);
-      mappedBones.set(boneKey(source.name), copy);
+      cloneLocal(parent.rest, rest).decompose(copy.position, copy.quaternion, copy.scale);
+      copy.matrixAutoUpdate = true;
+      boneAttachments.push([parent.bone, copy]);
+      mappedBones.set(boneKey(source.name), {bone: copy, rest, shift});
     }
-    return mappedBones.get(boneKey(bone.name));
+    return mappedBinding(bone);
   }
 
   const groups = new Map(ITEM_IDS.map((id) => {
@@ -118,9 +139,9 @@ function transferDonor(donor, target) {
     if (!mesh.isSkinnedMesh) return;
     const group = groups.get(itemForMaterial(materialName(mesh)));
     if (!group) return;
-    const {bones, boneInverses} = mesh.skeleton;
-    const reboundBones = bones.map(mapBone);
-    const inverses = boneInverses.map((inverse) => rebindInverse(flip, inverse));
+    const bindings = mesh.skeleton.bones.map(mapBone);
+    const reboundBones = bindings.map(({bone}) => bone);
+    const inverses = bindings.map(({rest, shift}) => reboundInverse(rest, shift, flip));
     const material = primaryMaterial(mesh.material);
     const copy = new SkinnedMesh(mesh.geometry, material);
     copy.bind(new Skeleton(reboundBones, inverses), bindMatrix());
@@ -133,7 +154,26 @@ function transferDonor(donor, target) {
   }
   for (const [parent, bone] of boneAttachments) parent.add(bone);
   for (const group of groups.values()) target.scene.add(group);
-  return {groups, materials: [...materials]};
+  return {groups, materials: [...materials], targetRests};
+}
+
+function bodyMaskBounds(target, targetRests) {
+  function bindPosition(name) {
+    const rest = targetRests.get(target.humanoid.getRawBoneNode(name));
+    if (!rest) throw new Error(`No target bind position for ${name}`);
+    return new Vector3().setFromMatrixPosition(rest);
+  }
+
+  const spine = bindPosition('spine');
+  const chest = bindPosition('chest');
+  const neck = bindPosition('neck');
+  const upperArm = bindPosition('leftUpperArm');
+  const lowerArm = bindPosition('leftLowerArm');
+  return {
+    minY: spine.y + 0.1 * (chest.y - spine.y),
+    maxY: neck.y,
+    maxAbsX: upperArm.x + 0.55 * (lowerArm.x - upperArm.x),
+  };
 }
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -200,6 +240,8 @@ document.addEventListener('DOMContentLoaded', () => {
   let outfitGroups = new Map();
   let borrowedMaterials = [];
   const targetMeshes = [];
+  let targetRests;
+  const bodyMasks = new Map();
   let donorState = 'none';
   let donorChunks;
   let donorBytes;
@@ -325,13 +367,37 @@ document.addEventListener('DOMContentLoaded', () => {
       for (const group of outfitGroups.values()) group.visible = false;
       for (const mesh of targetMeshes) mesh.visible = true;
     }
+    applyBodyMask(false);
     send({v: 1, type: 'error', code: 'outfit', message: error instanceof Error ? error.message : String(error)});
   }
 
+  function applyBodyMask(coversBody) {
+    if (coversBody && !bodyMasks.size) {
+      const bounds = bodyMaskBounds(vrm, targetRests);
+      const skin = /^Body_00_SKIN/;
+      for (const mesh of targetMeshes) {
+        // GLTFLoader names the primitive after the glTF mesh, while its material names the skin.
+        if (!skin.test(mesh.name) && !skin.test(materialName(mesh))) continue;
+        const {geometry} = mesh;
+        const original = geometry.getIndex();
+        const kept = maskIndex(geometry.getAttribute('position').array, original.array, bounds);
+        const masked = new BufferAttribute(new original.array.constructor(kept), 1);
+        bodyMasks.set(geometry, {original, masked});
+      }
+    }
+    for (const [geometry, {original, masked}] of bodyMasks) {
+      const index = coversBody ? masked : original;
+      geometry.setIndex(index);
+      // MToon surface and outline groups each span the whole primitive.
+      for (const group of geometry.groups) group.count = index.count;
+    }
+  }
+
   function applyOutfit() {
-    const {show, hide} = resolveOutfit(outfit, currentModelId);
+    const {show, hide, coversBody} = resolveOutfit(outfit, currentModelId);
     for (const [id, group] of outfitGroups) group.visible = show.has(id);
     for (const mesh of targetMeshes) mesh.visible = !hide.some((rule) => rule.test(materialName(mesh)));
+    applyBodyMask(coversBody);
     appliedColors = {};
     applyColors(true);
   }
@@ -345,9 +411,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if (failed) return;
         const donor = gltf.userData.vrm;
         if (!donor) throw new Error('The donor model has no VRM data');
-        const {groups, materials} = transferDonor(donor, vrm);
+        const {groups, materials, targetRests: rests} = transferDonor(donor, vrm);
         outfitGroups = groups;
         borrowedMaterials = materials;
+        targetRests = rests;
         for (const material of borrowedMaterials) material.update?.(0);
       } finally {
         disposeDonor(gltf.scene, outfitGroups.values());
