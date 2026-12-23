@@ -6,7 +6,7 @@ import {
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {VRMLoaderPlugin, VRMUtils} from '@pixiv/three-vrm';
 import {createVRMAnimationClip, VRMAnimationLoaderPlugin, VRMLookAtQuaternionProxy} from '@pixiv/three-vrm-animation';
-import {blendQuat, clampHips, weightAt} from './blend.js';
+import {blendQuat, clampHips, spring, weightAt} from './blend.js';
 import {maskIndex} from './bodymask.js';
 import {connect, send} from './bridge.js';
 import {createAssembler} from './chunks.js';
@@ -18,13 +18,13 @@ import {ITEMS, itemForMaterial, resolveOutfit} from './items.js';
 import {motion, step, targets} from './mood.js';
 import {MODELS, resolveModel} from './models.js';
 import {CLIPS, createMotionScheduler} from './motion.js';
+import {createPacer} from './pacing.js';
 import {axisSign, restPose} from './pose.js';
 import {bindMatrix, bindShift, boneKey, cloneLocal, flipFor, flippedRest, planChain, primaryMaterial,
   reboundInverse} from './rebind.js';
 import {colorize, luminance, parseHex, partForMaterial} from './recolor.js';
+import {rotationLag, smoothRotations, smoothScalar} from './smooth.js';
 
-const FRAME_MS = 1000 / 30;
-const MAX_DELTA = 1 / 15;
 const COLOR_INTERVAL_MS = 100;
 const EXPRESSIONS = ['happy', 'sad', 'relaxed', 'surprised', 'blink'];
 const ITEM_IDS = Object.keys(ITEMS);
@@ -251,14 +251,17 @@ document.addEventListener('DOMContentLoaded', () => {
   let pointer;
   let reaction;
   let petting = false;
-  let yaw = 0;
+  const restingSpring = {value: 0, velocity: 0, settled: true};
+  const bodySprings = {
+    bounce: restingSpring, headPitch: restingSpring, tilt: restingSpring,
+    sway: restingSpring, yaw: restingSpring,
+  };
+  let bodySettled = true;
   let elapsed = 0;
   let nextBlink = 3 + Math.random() * 3;
   let blinkEnd = 0;
   let frameId;
-  let previous;
-  let accumulator = 0;
-  let sinceRender = 0;
+  const pacer = createPacer();
   let colors = {};
   let appliedColors = {};
   let colorTimer;
@@ -533,7 +536,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  function interact(kind, dx = 0) {
+  function interact(kind) {
     switch (kind) {
       case 'pat':
         reaction = {kind, until: elapsed + 1.2};
@@ -549,7 +552,6 @@ document.addEventListener('DOMContentLoaded', () => {
         petting = false;
         break;
       case 'swipe':
-        yaw = dx * 0.01;
         break;
       case 'doubleTap':
         scheduler.request('dance', 'doubleTap');
@@ -563,17 +565,15 @@ document.addEventListener('DOMContentLoaded', () => {
   function handlePointer(msg) {
     if (!loadedFrame || paused || document.hidden) return;
     const {phase, x, y} = msg;
-    const dx = pointer ? x - pointer.startX : 0;
     const region = phase === 'down' ? hitTest(x, y, bones) : undefined;
     if (phase === 'down') {
       pointer = {x, y, startX: x, region};
     } else if (phase === 'move' && pointer) {
       Object.assign(pointer, {x, y});
-      if (pointer.region !== 'head') yaw = dx * 0.01;
     } else if (phase === 'up' || phase === 'cancel') {
       pointer = undefined;
     }
-    interact(classifier.sample({...msg, region}), dx);
+    interact(classifier.sample({...msg, region}));
   }
 
   connect((msg) => {
@@ -700,6 +700,10 @@ document.addEventListener('DOMContentLoaded', () => {
         clip.tracks.some((track) => !track.validate() || !track.values.every(Number.isFinite))) {
       throw new Error(`Motion ${id} has invalid humanoid tracks`);
     }
+    for (const {name, track} of rotations) {
+      Object.assign(track, smoothRotations(track.times, track.values, {lag: rotationLag(id, name)}));
+    }
+    if (hipsY) Object.assign(hipsY, smoothScalar(hipsY.times, hipsY.values));
     return {clip, rotations, hipsY, restY: normalizedRest.hips.position[1]};
   }
 
@@ -916,25 +920,44 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  function poseBody(idle, bounce, headPitch, reducedMotion, weight) {
+  function updateBodySprings(dt, reducedMotion) {
+    const {bounce, headPitch} = motion(reaction || petting ? 'neutral' : mood);
+    const dragging = pointer && pointer.region !== 'head';
+    const bodyTargets = {
+      bounce: reducedMotion ? 0 : bounce,
+      headPitch,
+      tilt: reaction?.kind === 'pat' ? 0.18 : 0,
+      sway: petting && !reducedMotion ? 0.14 : 0,
+      yaw: dragging ? (pointer.x - pointer.startX) * 0.01 : 0,
+    };
+    bodySettled = true;
+    for (const [name, target] of Object.entries(bodyTargets)) {
+      const state = bodySprings[name];
+      if (state.settled && state.value === target) continue;
+      const halfLife = name === 'yaw' ? (dragging ? 0.06 : 0.15) : 0.10;
+      const next = reducedMotion ? {value: target, velocity: 0, settled: true}
+        : spring(state, target, dt, halfLife);
+      bodySprings[name] = next;
+      bodySettled &&= next.settled;
+    }
+  }
+
+  function poseBody(idle, breath, weight) {
     const proceduralWeight = 1 - weight;
-    vrm.scene.position.y = reducedMotion ? 0 : bounce * (1 - Math.cos(elapsed * 6)) / 2 * proceduralWeight;
+    vrm.scene.position.y = bodySprings.bounce.value * (1 - Math.cos(elapsed * 6)) / 2 * proceduralWeight;
     vrm.scene.rotation.z = idle * 0.022 * proceduralWeight;
-    vrm.scene.rotation.y = baseYaw + yaw;
+    vrm.scene.rotation.y = baseYaw + bodySprings.yaw.value;
     // An animated chest already has its procedural rotation weighted by the bone blend.
-    bones.chest.rotation.x = boneSign * idle * 0.024 *
-      (playingMotion?.chestAnimated ? 1 : proceduralWeight);
-    bones.head.rotation.x = -boneSign * headPitch;
-    const headTilt = reaction?.kind === 'pat' ? 0.18 : 0;
-    const headSway = petting && !reducedMotion ? 0.14 * Math.sin(elapsed * 9) : 0;
-    bones.head.rotation.z = boneSign * (headTilt + headSway);
+    bones.chest.rotation.x = breath * (playingMotion?.chestAnimated ? 1 : proceduralWeight);
+    bones.head.rotation.x = -boneSign * bodySprings.headPitch.value;
+    bones.head.rotation.z = boneSign * (bodySprings.tilt.value + bodySprings.sway.value * Math.sin(elapsed * 9));
     if (bones.leftUpperArm) bones.leftUpperArm.rotation.z = armPose.leftUpperArmZ;
     if (bones.rightUpperArm) bones.rightUpperArm.rotation.z = armPose.rightUpperArmZ;
     if (bones.leftLowerArm) bones.leftLowerArm.rotation.z = armPose.leftLowerArmZ;
     if (bones.rightLowerArm) bones.rightLowerArm.rotation.z = armPose.rightLowerArmZ;
   }
 
-  function pose(dt) {
+  function pose(dt, reducedMotion) {
     elapsed += dt;
     interact(classifier.tick());
     if (reaction && elapsed >= reaction.until) reaction = undefined;
@@ -943,15 +966,14 @@ document.addEventListener('DOMContentLoaded', () => {
       nextBlink = elapsed + 3 + Math.random() * 3;
     }
 
-    const reducedMotion = hostReducedMotion || motionPreference.matches;
     let weight = advanceMotion(reducedMotion);
-    const {bounce, headPitch} = motion(reaction || petting ? 'neutral' : mood);
+    updateBodySprings(dt, reducedMotion);
     const idle = reducedMotion ? 0 : Math.sin(elapsed * 1.8);
-    if (!pointer || pointer.region === 'head') yaw *= Math.exp(-4 * dt);
+    const breath = boneSign * idle * 0.024;
     if (weight > 0) {
       for (const {bone, rest} of playingMotion.rotations) bone.quaternion.copy(rest);
     }
-    poseBody(idle, bounce, headPitch, reducedMotion, weight);
+    poseBody(idle, breath, weight);
     if (weight > 0) {
       try {
         applyClip(dt, weight);
@@ -961,9 +983,10 @@ document.addEventListener('DOMContentLoaded', () => {
         finishMotion('cancelled');
         motionError(error);
         weight = 0;
-        poseBody(idle, bounce, headPitch, reducedMotion, weight);
+        poseBody(idle, breath, weight);
       }
     }
+    if (weight > 0 && breath) bones.chest.rotateX(breath * 0.4 * weight);
 
     let expression = targets(mood);
     if (petting) expression = {relaxed: 0.55, happy: 0.45};
@@ -992,16 +1015,12 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function frame(time) {
-    const delta = previous === undefined ? FRAME_MS : time - previous;
-    previous = time;
-    accumulator += delta;
-    sinceRender += delta;
-    if (accumulator >= FRAME_MS) {
-      const dt = Math.min(MAX_DELTA, sinceRender / 1000);
-      accumulator %= FRAME_MS;
-      sinceRender = 0;
+    const reducedMotion = hostReducedMotion || motionPreference.matches;
+    const active = playingMotion || pendingMotion || reaction || petting || pointer || !bodySettled;
+    const dt = pacer.tick(time, active && !reducedMotion ? 60 : 30);
+    if (dt !== null) {
       try {
-        pose(dt);
+        pose(dt, reducedMotion);
         renderer.render(scene, camera);
       } catch (error) {
         fail('webgl', error);
@@ -1022,9 +1041,7 @@ document.addEventListener('DOMContentLoaded', () => {
       pointer = undefined;
       interact(classifier.sample({phase: 'cancel'}));
     } else if (frameId === undefined) {
-      previous = undefined;
-      accumulator = 0;
-      sinceRender = 0;
+      pacer.reset();
       vrm.springBoneManager?.reset();
       frameId = requestAnimationFrame(frame);
     }

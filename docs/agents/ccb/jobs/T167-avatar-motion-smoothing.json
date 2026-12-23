@@ -1,0 +1,43 @@
+{
+  "task_id": "T167",
+  "approved_plan_id": "PLAN-20261223-pnl-avatar-3d-r7",
+  "task_file": "tasks/task_167_avatar_motion_smoothing.md",
+  "optcodex_variant": "personal",
+  "optcodex_version": "1.5.1",
+  "baseline_version": "1.2.3",
+  "optcodex_source_revision": "cb599908d6d37a76dd82f4a2dfe7895a55dc522d",
+  "agent_role": "implementation_executor",
+  "route_class": "E4",
+  "route_binding": "EXPLICIT",
+  "parent_route_inheritance": "FORBIDDEN",
+  "model": "gpt-6.2-sol",
+  "effort": "high",
+  "planning_fanout": {
+    "required": false,
+    "status": "EXCEPTION",
+    "required_workstreams": 1,
+    "collected_workstreams": 0,
+    "reason": "SINGLE_MATERIAL_WORKSTREAM"
+  },
+  "allowed_writes": [
+    "tools/avatar/src/pacing.js",
+    "tools/avatar/src/smooth.js",
+    "tools/avatar/test/pacing.test.js",
+    "tools/avatar/test/smooth.test.js",
+    "tools/avatar/src/main.js",
+    "tools/avatar/src/blend.js",
+    "tools/avatar/test/blend.test.js",
+    "tools/avatar/README.md",
+    "assets/avatar/avatar.bundle.js"
+  ],
+  "dependencies": [
+    {
+      "task_id": "T166",
+      "status": "PASS"
+    }
+  ],
+  "timeout_seconds": 3600,
+  "domain": "mobile",
+  "terra_trial": null,
+  "route_override": null
+}

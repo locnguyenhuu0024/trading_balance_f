@@ -4,9 +4,23 @@ function smoothstep(value) {
 }
 
 export function weightAt(phase, elapsed) {
-  if (phase === 'in') return smoothstep(elapsed / 0.3);
-  if (phase === 'out') return 1 - smoothstep(elapsed / 0.4);
+  if (phase === 'in') return smoothstep(elapsed / 0.45);
+  if (phase === 'out') return 1 - smoothstep(elapsed / 0.55);
   return 1;
+}
+
+export function spring({value, velocity}, target, dt, halfLife) {
+  // At halfLife a step from rest has half its initial displacement remaining.
+  const frequency = 1.67834699001666 / halfLife;
+  const offset = value - target;
+  const slope = velocity + frequency * offset;
+  const decay = Math.exp(-frequency * dt);
+  const nextOffset = (offset + slope * dt) * decay;
+  const nextVelocity = (velocity - frequency * slope * dt) * decay;
+  if (Math.abs(nextOffset) < 0.0001 && Math.abs(nextVelocity) < 0.0001) {
+    return {value: target, velocity: 0, settled: true};
+  }
+  return {value: target + nextOffset, velocity: nextVelocity, settled: false};
 }
 
 function writeQuat(out, x, y, z, w) {
