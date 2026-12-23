@@ -43,6 +43,9 @@ abstract class MarketSource {
     required SupportResistanceTimeframe timeframe,
   });
 
+  /// Last spot price of [coin] in USDT.
+  Future<double> spotPrice(String coin);
+
   /// Spot candles that open before [endTime], newest first. Returns an empty
   /// list when there are none and throws [UnknownInstrumentException] when the
   /// pair does not exist. Other failures are thrown, never returned as empty.

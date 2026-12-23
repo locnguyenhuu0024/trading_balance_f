@@ -3,25 +3,31 @@
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/exchange/exchange_models.dart';
 import '../../../../core/exchange/exchange_registry.dart';
 import '../../../../core/exchange/exchange_scope.dart';
+import '../../../../core/exchange/market_source.dart';
 import '../../../../core/timezone/app_time_zone.dart';
-import '../../data/fractal_candles.dart';
-import '../../data/fractal_model.dart';
+import 'fractal_controller.dart';
 
 export '../../data/fractal_candles.dart'
     show FractalPeriodBounds, fractalBarForTimeframe, fractalPeriodBounds;
 
+final fractalClockProvider = Provider<DateTime Function()>(
+  (ref) => DateTime.now,
+);
+
+DateTime _localNow(Ref ref) => AppTimeZone.now(
+  ref.watch(appTimeZoneProvider),
+  instant: ref.watch(fractalClockProvider)().toUtc(),
+);
+
 final selectedMonthProvider = StateProvider<DateTime>((ref) {
-  final timeZoneId = ref.watch(appTimeZoneProvider);
-  final now = AppTimeZone.now(timeZoneId);
+  final now = _localNow(ref);
   return DateTime(now.year, now.month);
 });
 
 final selectedYearProvider = StateProvider<int>((ref) {
-  final timeZoneId = ref.watch(appTimeZoneProvider);
-  return AppTimeZone.now(timeZoneId).year;
+  return _localNow(ref).year;
 });
 
 final selectedCoinProvider = StateProvider<String>((ref) {
@@ -29,45 +35,43 @@ final selectedCoinProvider = StateProvider<String>((ref) {
   return 'BTC';
 });
 
-final fractalDataProvider = FutureProvider.autoDispose
-    .family<List<FractalData>, ExchangeScope>((ref, scope) async {
-      final source = ref
+final fractalMarketSourceProvider = Provider.autoDispose
+    .family<MarketSource, String>(
+      (ref, connectionId) => ref
           .watch(exchangeRegistryProvider)
-          .firstWhere(
-            (entry) => entry.profile.connectionId == scope.connectionId,
-          )
+          .firstWhere((entry) => entry.profile.connectionId == connectionId)
           .adapter
-          .market(ref);
-      final coin = ref.watch(selectedCoinProvider);
-      final timeZoneId = ref.watch(appTimeZoneProvider);
-      final targets = <String, DateTime?>{
-        'D1': null,
-        'W1': null,
-        'M1': ref.watch(selectedMonthProvider),
-        'Y1': DateTime(ref.watch(selectedYearProvider)),
-      };
+          .market(ref),
+    );
 
-      return Future.wait([
-        for (final MapEntry(key: timeframe, value: target) in targets.entries)
-          () async {
-            final bounds = fractalPeriodBounds(
-              timeframe: timeframe,
-              timeZoneId: timeZoneId,
-              targetDate: target,
-            );
-            return buildFractalData(
-              timeframe: timeframe,
-              bounds: bounds,
-              timeZoneId: timeZoneId,
-              candles: await loadFractalCandles(
-                source,
-                coin: coin,
-                timeframe: timeframe,
-                startMs: bounds.startMs,
-                endMs: bounds.endMs,
-                nowMs: DateTime.now().millisecondsSinceEpoch,
-              ),
-            );
-          }(),
-      ]);
+/// Everything that makes shown values belong to another page. The month and
+/// year are separate: each period has its own frame in the controller.
+typedef FractalQuery = ({String connectionId, String coin, String timeZoneId});
+
+final fractalQueryProvider = Provider.autoDispose<FractalQuery>(
+  (ref) => (
+    connectionId: ref.watch(exchangeScopeProvider).connectionId,
+    coin: ref.watch(selectedCoinProvider),
+    timeZoneId: ref.watch(appTimeZoneProvider),
+  ),
+);
+
+final fractalControllerProvider = StateNotifierProvider.autoDispose
+    .family<FractalController, FractalPageState, FractalQuery>((ref, query) {
+      final controller = FractalController(
+        source: ref.watch(fractalMarketSourceProvider(query.connectionId)),
+        coin: query.coin,
+        timeZoneId: query.timeZoneId,
+        clock: ref.watch(fractalClockProvider),
+        month: ref.read(selectedMonthProvider),
+        year: ref.read(selectedYearProvider),
+      );
+      ref.listen(selectedMonthProvider, (_, month) {
+        controller.selectMonth(month);
+      });
+      ref.listen(
+        selectedYearProvider,
+        (_, year) => controller.selectYear(year),
+      );
+      return controller;
     });

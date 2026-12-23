@@ -10,9 +10,7 @@ import 'package:trading_balance_f/exchanges/okx/okx_adapter.dart';
 import 'package:trading_balance_f/features/connections/binance_connection_form.dart';
 import 'package:trading_balance_f/features/connections/connection_catalog_screen.dart';
 import 'package:trading_balance_f/features/connections/connections_screen.dart';
-import 'package:trading_balance_f/features/fractal_tracker/data/fractal_model.dart';
 import 'package:trading_balance_f/features/fractal_tracker/presentation/fractal_screen.dart';
-import 'package:trading_balance_f/features/fractal_tracker/presentation/providers/fractal_provider.dart';
 import 'package:trading_balance_f/features/market/presentation/market_screen.dart';
 import 'package:trading_balance_f/features/settings/presentation/settings_screen.dart';
 import 'package:trading_balance_f/features/support_resistance/data/watchlist_store.dart';
@@ -21,6 +19,8 @@ import 'package:trading_balance_f/features/support_resistance/presentation/provi
 import 'package:trading_balance_f/features/support_resistance/presentation/providers/watchlist_provider.dart';
 import 'package:trading_balance_f/features/support_resistance/presentation/support_resistance_screen.dart';
 import 'package:trading_balance_f/main.dart' show WebStorageHelper;
+import '../../support/fake_market_source.dart';
+import '../../support/fractal_fixtures.dart';
 
 class _EmptyWatchlistStorage implements WatchlistStorage {
   @override
@@ -85,9 +85,7 @@ void main() {
               (ref) async => [registration],
             ),
             marketListProvider.overrideWith((ref) async => <MarketTicker>[]),
-            fractalDataProvider.overrideWith(
-              (ref, scope) async => <FractalData>[],
-            ),
+            ...fractalOverrides(FakeMarketSource(priceAt: (_) => 100)),
             supportResistanceWatchlistProvider.overrideWith((ref) => watchlist),
             supportResistanceLevelsProvider.overrideWith((ref) => levels),
             vndExchangeRateProvider.overrideWith((ref) async => 25400),

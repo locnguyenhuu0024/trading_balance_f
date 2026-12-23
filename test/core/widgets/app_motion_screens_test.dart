@@ -6,11 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:trading_balance_f/core/security/secure_storage_helper.dart';
 import 'package:trading_balance_f/core/widgets/app_motion.dart';
-import 'package:trading_balance_f/features/fractal_tracker/data/fractal_model.dart';
 import 'package:trading_balance_f/features/fractal_tracker/presentation/fractal_screen.dart';
-import 'package:trading_balance_f/features/fractal_tracker/presentation/providers/fractal_provider.dart';
 import 'package:trading_balance_f/features/tools/tools_screen.dart';
 import 'package:trading_balance_f/main.dart' show WebStorageHelper;
+import '../../support/fake_market_source.dart';
+import '../../support/fractal_fixtures.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -53,9 +53,7 @@ void main() {
           secureStorageProvider.overrideWithValue(
             WebStorageHelper(preferences),
           ),
-          fractalDataProvider.overrideWith(
-            (ref, scope) async => <FractalData>[],
-          ),
+          ...fractalOverrides(FakeMarketSource(priceAt: (_) => 100)),
         ],
         child: const MaterialApp(home: ToolsScreen()),
       ),

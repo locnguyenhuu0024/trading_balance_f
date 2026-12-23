@@ -188,6 +188,12 @@ class BinanceMarket implements MarketSource {
   }
 
   @override
+  Future<double> spotPrice(String coin) async => (await getTicker(
+    marketMode: SupportResistanceMarketMode.spot,
+    instrumentId: '${coin.toUpperCase()}USDT',
+  )).lastPrice;
+
+  @override
   Future<List<RawCandle>> fractalCandles({
     required String coin,
     required String bar,

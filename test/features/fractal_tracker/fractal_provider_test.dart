@@ -9,6 +9,7 @@ import 'package:trading_balance_f/exchanges/binance/binance_client.dart';
 import 'package:trading_balance_f/exchanges/binance/binance_market.dart';
 import 'package:trading_balance_f/exchanges/okx/okx_adapter.dart';
 import '../../support/fake_exchange_adapter.dart';
+import '../../support/fractal_fixtures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trading_balance_f/core/network/okx_data_client.dart';
@@ -19,10 +20,7 @@ void main() {
     final client = _FractalFixtureClient();
     final container = _binanceContainer(client);
     addTearDown(container.dispose);
-    final data = await container.read(
-      fractalDataProvider(container.read(exchangeScopeProvider)).future,
-    );
-    final month = data.firstWhere((item) => item.timeframeLabel == 'M1');
+    final month = (await loadedFrame(container, 'M1')).data!;
     expect(month.quarters[0].open, 10);
     expect(month.quarters[0].close, 12);
     expect(month.quarters[0].high, 15);
@@ -32,15 +30,12 @@ void main() {
     expect(client.symbols, everyElement('BTCUSDT'));
   });
 
-  test('Binance candle failure surfaces as a provider error', () async {
+  test('Binance candle failure surfaces as a frame error', () async {
     final container = _binanceContainer(_FractalFixtureClient(fail: true));
     addTearDown(container.dispose);
-    await expectLater(
-      container.read(
-        fractalDataProvider(container.read(exchangeScopeProvider)).future,
-      ),
-      throwsStateError,
-    );
+    final frame = await loadedFrame(container, 'M1');
+    expect(frame.data, isNull);
+    expect(frame.error, isNotNull);
   });
 
   test('changing exchange scope resets the selected coin', () {
@@ -57,17 +52,14 @@ void main() {
     expect(container.read(selectedCoinProvider), 'BTC');
   });
 
-  test('candle transport failure surfaces as a provider error', () async {
+  test('candle transport failure surfaces as a frame error', () async {
     final container = ProviderContainer(
       overrides: [okxDataClientProvider.overrideWithValue(_FailingClient())],
     );
     addTearDown(container.dispose);
-    await expectLater(
-      container.read(
-        fractalDataProvider(container.read(exchangeScopeProvider)).future,
-      ),
-      throwsA(anything),
-    );
+    final frame = await loadedFrame(container, 'M1');
+    expect(frame.data, isNull);
+    expect(frame.error, isNotNull);
   });
   group('fractal tracker OKX candle alignment', () {
     test('uses hourly bars, and UTC monthly bars for a year', () {
@@ -187,6 +179,12 @@ class _FractalFixtureClient extends BinanceClient {
   }) async {
     if (fail) throw StateError('transport failure');
     symbols.add(queryParameters['symbol'] as String);
+    if (path.contains('ticker')) {
+      return Response(
+        requestOptions: RequestOptions(path: path),
+        data: {'lastPrice': '22'},
+      );
+    }
     final rows =
         queryParameters['interval'] == '1h' ||
             queryParameters['interval'] == '1M'

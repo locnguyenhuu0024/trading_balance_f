@@ -10,6 +10,7 @@ import 'package:trading_balance_f/features/fractal_tracker/presentation/provider
 
 import '../../support/fake_exchange_adapter.dart';
 import '../../support/fake_market_source.dart';
+import '../../support/fractal_fixtures.dart';
 
 void main() {
   test('a month splits on the exact quarter hour', () async {
@@ -84,10 +85,7 @@ Future<FractalData> _frame(
     ],
   );
   addTearDown(container.dispose);
-  final data = await container.read(
-    fractalDataProvider(container.read(exchangeScopeProvider)).future,
-  );
-  return data.firstWhere((item) => item.timeframeLabel == timeframe);
+  return (await loadedFrame(container, timeframe)).data!;
 }
 
 class _Adapter extends FakeExchangeAdapter {

@@ -21,7 +21,6 @@ import '../../../core/widgets/scope_bar.dart';
 import '../../avatar/domain/avatar_display.dart';
 import '../../avatar/domain/avatar_model.dart';
 import '../../avatar/domain/avatar_motion.dart';
-import '../../fractal_tracker/presentation/providers/fractal_provider.dart';
 import '../../portfolio/presentation/portfolio_screen.dart';
 import 'settings_avatar_model_page.dart';
 import 'settings_trade_access_page.dart';
@@ -290,7 +289,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       await ref
           .read(secureStorageProvider)
           .saveTimeZoneId(normalizedTimeZoneId);
-      ref.invalidate(fractalDataProvider);
     } catch (_) {
       if (mounted) {
         ref.read(appTimeZoneProvider.notifier).state = previousTimeZoneId;

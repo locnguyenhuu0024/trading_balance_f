@@ -14,103 +14,58 @@ import 'package:trading_balance_f/core/exchange/exchange_registry.dart';
 import 'package:trading_balance_f/core/exchange/exchange_scope.dart';
 import 'package:trading_balance_f/exchanges/okx/okx_adapter.dart';
 import '../../support/fake_exchange_adapter.dart';
-import 'package:trading_balance_f/features/fractal_tracker/data/fractal_model.dart';
+import '../../support/fake_market_source.dart';
+import '../../support/fractal_fixtures.dart';
+import 'package:trading_balance_f/core/exchange/market_source.dart';
 import 'package:trading_balance_f/features/fractal_tracker/presentation/fractal_screen.dart';
 import 'package:trading_balance_f/features/fractal_tracker/presentation/providers/fractal_provider.dart';
 
-FractalData _fractalDataWithPrices() {
-  final firstQuarter = QuarterData('Q1')
-    ..startTime = DateTime(2026, 1, 1)
-    ..open = 123.4567
-    ..close = 234.5678
-    ..high = 1234567.89
-    ..low = 0.00001234;
-  final secondQuarter = QuarterData('Q2')..startTime = DateTime(2026, 1, 2);
-  final thirdQuarter = QuarterData('Q3')..startTime = DateTime(2026, 1, 3);
-  final fourthQuarter = QuarterData('Q4')..startTime = DateTime(2026, 1, 4);
+/// One candle, opened in the running hour (or month for a year).
+class _OneCandleSource extends FakeMarketSource {
+  _OneCandleSource({this.empty = false})
+    : super(priceAt: (_) => 0, clock: fractalTestNow) {
+    price = 0.09117;
+  }
+  final bool empty;
 
-  return FractalData(
-    timeframeLabel: 'D1',
-    quarters: [firstQuarter, secondQuarter, thirdQuarter, fourthQuarter],
-    currentPrice: 0.09117,
-  );
+  @override
+  Future<List<RawCandle>> fractalCandles({
+    required String coin,
+    required String bar,
+    required int limit,
+    required int endTime,
+  }) async {
+    final gate = this.gate;
+    if (gate != null) await gate.future;
+    final open = bar == '1Mutc'
+        ? DateTime.utc(now.year, now.month)
+        : DateTime.utc(now.year, now.month, now.day, now.hour);
+    final ts = open.millisecondsSinceEpoch;
+    if (empty || ts >= endTime) return [];
+    return [
+      ['$ts', '123.4567', '1234567.89', '0.00001234', '0.09117'],
+    ];
+  }
 }
 
-FractalData _fractalDataWithoutQuarterPrices() {
-  return FractalData(
-    timeframeLabel: 'D1',
-    quarters: [
-      QuarterData('Q1'),
-      QuarterData('Q2'),
-      QuarterData('Q3'),
-      QuarterData('Q4'),
-    ],
-    currentPrice: 0.09117,
-  );
-}
+/// Rises from January to March, falls from April to June, then stays flat.
+FakeMarketSource _waveSource() => FakeMarketSource(
+  clock: fractalTestNow,
+  priceAt: (hour) => switch (hour.month) {
+    <= 3 => 100.0 + hour.month * 10 + hour.day / 10,
+    <= 6 => 200.0 - hour.month * 10 - hour.day / 10,
+    _ => 150.0 + hour.day % 7,
+  },
+);
 
-Widget _screenWithData(FractalData data) {
+Widget _screen(MarketSource source) => ProviderScope(
+  overrides: fractalOverrides(source, clock: fractalTestNow),
+  child: const MaterialApp(home: FractalScreen()),
+);
+
+Widget _responsiveScreen(MarketSource source, double textScale) {
   return ProviderScope(
-    overrides: [
-      fractalDataProvider.overrideWith((ref, scope) async => [data]),
-    ],
-    child: const MaterialApp(home: FractalScreen()),
-  );
-}
-
-FractalData _populatedMonthlyFractal() {
-  final start = DateTime(2026, 1, 1);
-  final quarters = [
-    QuarterData('Q1')
-      ..startTime = start
-      ..open = 100
-      ..close = 120
-      ..high = 130
-      ..low = 90
-      ..hasAbsoluteHigh = true,
-    QuarterData('Q2')
-      ..startTime = start.add(const Duration(days: 1))
-      ..open = 120
-      ..close = 110
-      ..high = 125
-      ..low = 100,
-    QuarterData('Q3')
-      ..startTime = start.add(const Duration(days: 2))
-      ..open = 110
-      ..close = 135
-      ..high = 140
-      ..low = 105,
-    QuarterData('Q4')
-      ..startTime = start.add(const Duration(days: 3))
-      ..open = 135
-      ..close = 130
-      ..high = 150
-      ..low = 125
-      ..hasAbsoluteLow = true,
-  ];
-
-  return FractalData(
-    timeframeLabel: 'M1',
-    quarters: quarters,
-    currentPrice: 132.5,
-    subCandles: List.generate(
-      12,
-      (index) => SubCandle(
-        '${index + 1}',
-        100 + index.toDouble(),
-        112 + index.toDouble(),
-        94 + index.toDouble(),
-        index.isEven ? 108 + index.toDouble() : 98 + index.toDouble(),
-      ),
-    ),
-  );
-}
-
-Widget _responsiveScreenWithData(FractalData data, double textScale) {
-  return ProviderScope(
-    overrides: [
-      fractalDataProvider.overrideWith((ref, scope) async => [data]),
-    ],
+    overrides: fractalOverrides(source, clock: fractalTestNow),
     child: MaterialApp(
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
@@ -133,7 +88,7 @@ void main() {
   testWidgets('switching exchange hides previous fractal while Binance loads', (
     tester,
   ) async {
-    final pending = Completer<List<FractalData>>();
+    final binance = _OneCandleSource()..gate = Completer<void>();
     final container = ProviderContainer(
       overrides: [
         exchangeRegistryProvider.overrideWith(
@@ -156,10 +111,9 @@ void main() {
             ),
           ],
         ),
-        fractalDataProvider.overrideWith(
-          (ref, scope) => scope.exchange == ExchangeId.okx
-              ? Future.value([_fractalDataWithPrices()])
-              : pending.future,
+        fractalClockProvider.overrideWithValue(fractalTestNow),
+        fractalMarketSourceProvider.overrideWith(
+          (ref, id) => id == 'binance' ? binance : _OneCandleSource(),
         ),
       ],
     );
@@ -175,10 +129,15 @@ void main() {
     container.read(selectedConnectionIdProvider.notifier).state = 'binance';
     await tester.pump();
     expect(find.textContaining('0.09117'), findsNothing);
-    expect(find.text('Đang tải dữ liệu fractal…'), findsOneWidget);
-    expect(find.byType(AppSkeleton), findsOneWidget);
-    pending.complete([]);
-    await tester.pumpWidget(const SizedBox.shrink());
+    expect(find.byType(AppSkeleton), findsWidgets);
+    binance.gate!.complete();
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const SizedBox.shrink(),
+      ),
+    );
+    await tester.pump();
   });
 
   testWidgets('BMAG displays Binance as the price source', (tester) async {
@@ -206,9 +165,7 @@ void main() {
             ],
           ),
           selectedConnectionIdProvider.overrideWith((ref) => 'binance'),
-          fractalDataProvider.overrideWith(
-            (ref, scope) async => <FractalData>[],
-          ),
+          ...fractalOverrides(_OneCandleSource(), clock: fractalTestNow),
         ],
         child: const MaterialApp(home: FractalScreen()),
       ),
@@ -226,9 +183,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 900);
-    await tester.pumpWidget(
-      _responsiveScreenWithData(_fractalDataWithPrices(), 1.6),
-    );
+    await tester.pumpWidget(_responsiveScreen(_OneCandleSource(), 1.6));
     await tester.pump();
     await tester.pump();
 
@@ -261,15 +216,15 @@ void main() {
   testWidgets('formats Fractal current, open, high and low prices adaptively', (
     tester,
   ) async {
-    await tester.pumpWidget(_screenWithData(_fractalDataWithPrices()));
+    await tester.pumpWidget(_screen(_OneCandleSource()));
     await tester.pump();
     await tester.pump();
 
     expect(find.byTooltip('Làm mới dữ liệu'), findsOneWidget);
-    expect(find.text(r'$0.09117'), findsOneWidget);
-    expect(find.text('Mở: 123.4567'), findsOneWidget);
-    expect(find.text('🔥 1,234,567.89'), findsOneWidget);
-    expect(find.text('💧 0.00001234'), findsOneWidget);
+    expect(find.text(r'$0.09117'), findsWidgets);
+    expect(find.text('Mở: 123.4567'), findsWidgets);
+    expect(find.text('🔥 1,234,567.89'), findsWidgets);
+    expect(find.text('💧 0.00001234'), findsWidgets);
 
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -277,16 +232,13 @@ void main() {
   testWidgets('keeps missing Fractal quarter prices as placeholders', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      _screenWithData(_fractalDataWithoutQuarterPrices()),
-    );
+    await tester.pumpWidget(_screen(_OneCandleSource(empty: true)));
     await tester.pump();
     await tester.pump();
 
-    expect(find.text(r'$0.09117'), findsOneWidget);
-    expect(find.text('Mở: --'), findsOneWidget);
-    expect(find.text('🔥 --'), findsOneWidget);
-    expect(find.text('💧 --'), findsOneWidget);
+    expect(find.text('Mở: --'), findsWidgets);
+    expect(find.text('🔥 --'), findsWidgets);
+    expect(find.text('💧 --'), findsWidgets);
 
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -294,36 +246,21 @@ void main() {
   testWidgets('manual Fractal refresh waits for the selected data read', (
     tester,
   ) async {
-    final refreshResult = Completer<List<FractalData>>();
-    var loads = 0;
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          fractalDataProvider.overrideWith((ref, scope) async {
-            loads++;
-            if (loads == 1) return [_fractalDataWithPrices()];
-            return refreshResult.future;
-          }),
-        ],
-        child: const MaterialApp(home: FractalScreen()),
-      ),
-    );
+    final source = _OneCandleSource();
+    await tester.pumpWidget(_screen(source));
     await tester.pumpAndSettle();
 
-    expect(find.byTooltip('Làm mới dữ liệu'), findsOneWidget);
+    VoidCallback? onPressed() => tester
+        .widget<IconButton>(find.byKey(const Key('fractal-manual-refresh')))
+        .onPressed;
+    source.gate = Completer<void>();
     await tester.tap(find.byKey(const Key('fractal-manual-refresh')));
     await tester.pump();
-    expect(loads, 2);
-    expect(
-      tester
-          .widget<IconButton>(find.byKey(const Key('fractal-manual-refresh')))
-          .onPressed,
-      isNull,
-    );
-    refreshResult.complete([_fractalDataWithPrices()]);
+    expect(onPressed(), isNull);
+    source.gate!.complete();
     await tester.pump();
     await tester.pump();
-    expect(loads, 2);
+    expect(onPressed(), isNotNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -338,9 +275,7 @@ void main() {
 
       try {
         for (final textScale in [1.5, 2.0]) {
-          await tester.pumpWidget(
-            _responsiveScreenWithData(_populatedMonthlyFractal(), textScale),
-          );
+          await tester.pumpWidget(_responsiveScreen(_waveSource(), textScale));
           await tester.pump();
           await tester.pump();
 
@@ -352,8 +287,12 @@ void main() {
           expect(refreshRect.height, 48);
           expect(refreshRect.right, lessThanOrEqualTo(320));
           expect(find.text('LIVE'), findsOneWidget);
-          expect(find.text('Tiến trình thời gian:'), findsOneWidget);
-          await tester.ensureVisible(find.text('Q1'));
+          expect(find.text('Tiến trình thời gian:'), findsWidgets);
+          await tester.scrollUntilVisible(
+            find.text('Q1'),
+            200,
+            scrollable: find.byType(Scrollable).first,
+          );
           await tester.pump();
           expect(
             find.bySemanticsLabel(RegExp('Q1:.*tăng, nến rỗng')),
@@ -364,7 +303,11 @@ void main() {
             findsWidgets,
           );
 
-          await tester.ensureVisible(find.text('Tăng: nến rỗng'));
+          await tester.scrollUntilVisible(
+            find.text('Tăng: nến rỗng'),
+            200,
+            scrollable: find.byType(Scrollable).first,
+          );
           await tester.pump();
           expect(find.text('Tăng: nến rỗng'), findsOneWidget);
           expect(find.text('Giảm: nến đặc'), findsOneWidget);

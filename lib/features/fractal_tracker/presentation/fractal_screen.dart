@@ -3,7 +3,6 @@ import '../../../core/widgets/scope_bar.dart';
 // File Name: fractal_screen.dart
 // File Path: lib/features/fractal_tracker/presentation/fractal_screen.dart
 
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -15,10 +14,10 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/timezone/app_time_zone.dart';
 import '../../../core/widgets/manual_refresh_button.dart';
 import '../../../core/widgets/responsive_form_content.dart';
+import 'providers/fractal_controller.dart';
 import 'providers/fractal_provider.dart';
 import '../data/fractal_model.dart';
 
-// CHUYỂN ĐỔI THÀNH ConsumerStatefulWidget ĐỂ DÙNG TIMER
 class FractalScreen extends ConsumerStatefulWidget {
   const FractalScreen({super.key});
 
@@ -27,39 +26,28 @@ class FractalScreen extends ConsumerStatefulWidget {
 }
 
 class _FractalScreenState extends ConsumerState<FractalScreen> {
-  Timer? _timer;
+  late final AppLifecycleListener _lifecycle;
   bool _manualRefreshInFlight = false;
+
+  FractalController get _controller => ref.read(
+    fractalControllerProvider(ref.read(fractalQueryProvider)).notifier,
+  );
 
   @override
   void initState() {
     super.initState();
-    // THÊM MỚI: Tự động invalidate (làm mới) provider mỗi 1 giây
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (_manualRefreshInFlight ||
-          ref
-              .read(fractalDataProvider(ref.read(exchangeScopeProvider)))
-              .isLoading) {
-        return;
-      }
-      ref.invalidate(fractalDataProvider(ref.read(exchangeScopeProvider)));
-    });
+    // `inactive` stays live: an unfocused desktop window is still visible.
+    _lifecycle = AppLifecycleListener(
+      onHide: () => _controller.setActive(false),
+      onShow: () => _controller.setActive(true),
+    );
   }
 
   Future<void> _refreshFractal() async {
-    if (_manualRefreshInFlight ||
-        ref
-            .read(fractalDataProvider(ref.read(exchangeScopeProvider)))
-            .isLoading) {
-      return;
-    }
+    if (_manualRefreshInFlight) return;
     setState(() => _manualRefreshInFlight = true);
     try {
-      ref.invalidate(fractalDataProvider(ref.read(exchangeScopeProvider)));
-      await ref.read(
-        fractalDataProvider(ref.read(exchangeScopeProvider)).future,
-      );
-    } catch (_) {
-      // The watched provider renders the read error.
+      await _controller.refresh();
     } finally {
       if (mounted) setState(() => _manualRefreshInFlight = false);
     }
@@ -67,15 +55,16 @@ class _FractalScreenState extends ConsumerState<FractalScreen> {
 
   @override
   void dispose() {
-    // Nhớ tắt Timer khi thoát màn hình để giải phóng bộ nhớ
-    _timer?.cancel();
+    _lifecycle.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final scope = ref.watch(exchangeScopeProvider);
-    final fractalAsync = ref.watch(fractalDataProvider(scope));
+    final state = ref.watch(
+      fractalControllerProvider(ref.watch(fractalQueryProvider)),
+    );
     final label = ref
         .watch(exchangeRegistryProvider)
         .firstWhere((entry) => entry.profile.connectionId == scope.connectionId)
@@ -122,7 +111,7 @@ class _FractalScreenState extends ConsumerState<FractalScreen> {
                     ManualRefreshButton(
                       buttonKey: const Key('fractal-manual-refresh'),
                       onRefresh: _refreshFractal,
-                      isBusy: _manualRefreshInFlight || fractalAsync.isLoading,
+                      isBusy: _manualRefreshInFlight,
                     ),
                   ],
                 ),
@@ -146,24 +135,16 @@ class _FractalScreenState extends ConsumerState<FractalScreen> {
                 ),
               ),
               Expanded(
-                child: fractalAsync.when(
-                  // Rất quan trọng: Bỏ qua trạng thái Loading khi reload để app không bị chớp mỗi giây
-                  skipLoadingOnReload: true,
-                  loading: () => const AppSkeleton(
-                    caption: 'Đang tải dữ liệu fractal…',
-                    itemHeight: 96,
-                  ),
-                  error: (err, stack) => Center(
-                    child: Text(
-                      'Lỗi tải dữ liệu',
-                      style: TextStyle(color: textColor),
-                    ),
-                  ),
-                  data: (data) {
-                    if (data.isEmpty) {
-                      return const Center(child: Text('Không có dữ liệu'));
+                child: Builder(
+                  builder: (context) {
+                    if (state.unknownCoin) {
+                      return Center(
+                        child: Text(
+                          'Không có cặp $selectedCoin-USDT trên $label',
+                          style: TextStyle(color: textColor),
+                        ),
+                      );
                     }
-
                     return RefreshIndicator(
                       color: palette.ink,
                       backgroundColor: palette.raised,
@@ -197,13 +178,19 @@ class _FractalScreenState extends ConsumerState<FractalScreen> {
                                               width: 8,
                                               height: 8,
                                               decoration: BoxDecoration(
-                                                color: palette.positive,
+                                                color: state.isLive
+                                                    ? palette.positive
+                                                    : palette.warning,
                                                 shape: BoxShape.circle,
                                               ),
                                             ),
                                             const SizedBox(width: 4),
                                             Text(
-                                              'LIVE',
+                                              state.isLive
+                                                  ? 'LIVE'
+                                                  : state.priceAt == null
+                                                  ? 'Đang kết nối'
+                                                  : 'Mất kết nối · ${DateFormat('HH:mm:ss').format(AppTimeZone.fromEpochMilliseconds(timeZoneId, state.priceAt!.millisecondsSinceEpoch))}',
                                               style: TextStyle(
                                                 fontSize: 12,
                                                 fontWeight: FontWeight.bold,
@@ -215,14 +202,29 @@ class _FractalScreenState extends ConsumerState<FractalScreen> {
                                       ],
                                     ),
                                     const SizedBox(height: AppTokens.space4),
-                                    ...data.map(
-                                      (fData) => _buildFractalRow(
-                                        context,
-                                        fData,
-                                        isDark,
-                                        timeZoneId,
-                                      ),
-                                    ),
+                                    for (final frame in state.frames)
+                                      if (frame.data != null)
+                                        _buildFractalRow(
+                                          context,
+                                          frame.data!,
+                                          isDark,
+                                          timeZoneId,
+                                        )
+                                      else if (frame.error != null)
+                                        Text(
+                                          'Lỗi tải dữ liệu khung ${frame.timeframe}',
+                                          style: TextStyle(color: textColor),
+                                        )
+                                      else
+                                        const SizedBox(
+                                          height: 180,
+                                          child: AppSkeleton(
+                                            itemCount: 1,
+                                            itemHeight: 96,
+                                            caption:
+                                                'Đang tải dữ liệu fractal…',
+                                          ),
+                                        ),
                                     const SizedBox(height: 32),
                                     _buildLegend(isDark),
                                   ]

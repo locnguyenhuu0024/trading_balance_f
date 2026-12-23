@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:trading_balance_f/core/exchange/market_source.dart';
@@ -5,14 +6,36 @@ import 'package:trading_balance_f/core/exchange/market_source.dart';
 /// Serves bars aggregated from [priceAt], one flat price per UTC hour, within
 /// [listedAt, now).
 class FakeMarketSource implements MarketSource {
-  FakeMarketSource({required this.priceAt, this.listedAt, DateTime? now})
-    : now = now ?? DateTime.utc(2100);
+  FakeMarketSource({
+    required this.priceAt,
+    this.listedAt,
+    DateTime? now,
+    DateTime Function()? clock,
+  }) : _clock = clock ?? (() => now ?? DateTime.utc(2100));
 
   double Function(DateTime hour) priceAt;
   DateTime? listedAt;
-  DateTime now;
+  final DateTime Function() _clock;
+  DateTime get now => _clock().toUtc();
+
+  double price = 100;
+  int priceReads = 0;
+  Object? priceError;
+
+  /// Thrown for the bars it returns non-null for.
+  Object? Function(String bar, int limit)? candleError;
+
+  /// While set, candle reads wait for it.
+  Completer<void>? gate;
   int maxRows = 300;
   final calls = <({String coin, String bar, int limit, int endTime})>[];
+
+  @override
+  Future<double> spotPrice(String coin) async {
+    priceReads++;
+    if (priceError case final error?) throw error;
+    return price;
+  }
 
   @override
   Future<List<RawCandle>> fractalCandles({
@@ -22,6 +45,10 @@ class FakeMarketSource implements MarketSource {
     required int endTime,
   }) async {
     calls.add((coin: coin, bar: bar, limit: limit, endTime: endTime));
+    final gate = this.gate;
+    if (gate != null) await gate.future;
+    if (candleError?.call(bar, limit) case final error?) throw error;
+    final now = this.now;
     final rows = <RawCandle>[];
     final end = DateTime.fromMillisecondsSinceEpoch(
       math.min(endTime, now.millisecondsSinceEpoch) - 1,
