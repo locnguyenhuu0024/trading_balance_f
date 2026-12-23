@@ -236,9 +236,9 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(find.text('Mở: --'), findsWidgets);
-    expect(find.text('🔥 --'), findsWidgets);
-    expect(find.text('💧 --'), findsWidgets);
+    expect(find.text('Không có nến trong kỳ này'), findsWidgets);
+    expect(find.text('--'), findsWidgets);
+    expect(find.textContaining('Mở: '), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());
   });
