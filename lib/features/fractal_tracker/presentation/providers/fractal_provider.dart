@@ -10,7 +10,6 @@ import '../../../../core/exchange/exchange_registry.dart';
 import '../../../../core/exchange/exchange_scope.dart';
 import '../../../../core/exchange/market_source.dart';
 import '../../../../core/security/secure_storage_helper.dart';
-import '../../../../core/timezone/app_time_zone.dart';
 import 'fractal_controller.dart';
 
 export '../../data/fractal_candles.dart'
@@ -20,18 +19,17 @@ final fractalClockProvider = Provider<DateTime Function()>(
   (ref) => DateTime.now,
 );
 
-DateTime _localNow(Ref ref) => AppTimeZone.now(
-  ref.watch(appTimeZoneProvider),
-  instant: ref.watch(fractalClockProvider)().toUtc(),
-);
+/// BMAG follows the exchanges' UTC candles, which open at 00:00 UTC, and
+/// ignores the time zone in the settings.
+const fractalTimeZoneId = 'Etc/UTC';
 
 final selectedMonthProvider = StateProvider<DateTime>((ref) {
-  final now = _localNow(ref);
+  final now = ref.watch(fractalClockProvider)().toUtc();
   return DateTime(now.year, now.month);
 });
 
 final selectedYearProvider = StateProvider<int>((ref) {
-  return _localNow(ref).year;
+  return ref.watch(fractalClockProvider)().toUtc().year;
 });
 
 /// Last chosen coin by connection id, restored at startup.
@@ -89,13 +87,12 @@ final fractalMarketSourceProvider = Provider.autoDispose
 
 /// Everything that makes shown values belong to another page. The month and
 /// year are separate: each period has its own frame in the controller.
-typedef FractalQuery = ({String connectionId, String coin, String timeZoneId});
+typedef FractalQuery = ({String connectionId, String coin});
 
 final fractalQueryProvider = Provider.autoDispose<FractalQuery>(
   (ref) => (
     connectionId: ref.watch(exchangeScopeProvider).connectionId,
     coin: ref.watch(selectedCoinProvider),
-    timeZoneId: ref.watch(appTimeZoneProvider),
   ),
 );
 
@@ -104,7 +101,7 @@ final fractalControllerProvider = StateNotifierProvider.autoDispose
       final controller = FractalController(
         source: ref.watch(fractalMarketSourceProvider(query.connectionId)),
         coin: query.coin,
-        timeZoneId: query.timeZoneId,
+        timeZoneId: fractalTimeZoneId,
         clock: ref.watch(fractalClockProvider),
         month: ref.read(selectedMonthProvider),
         year: ref.read(selectedYearProvider),

@@ -4,7 +4,6 @@ import 'package:intl/intl.dart';
 
 import '../../../../core/formatting/adaptive_number_format.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../../../core/timezone/app_time_zone.dart';
 import '../../../../core/widgets/app_motion.dart';
 import '../../data/fractal_model.dart';
 import '../providers/fractal_controller.dart';
@@ -101,24 +100,29 @@ class _Header extends StatelessWidget {
         ),
       ),
     };
-    final priceText = Row(
-      mainAxisSize: MainAxisSize.min,
+    final change = frame.data?.changePercent;
+    final priceText = Wrap(
+      alignment: WrapAlignment.end,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         if (price != null && !frame.bounds.isCurrentPeriod)
           Text(
             'Đóng cửa ',
             style: TextStyle(color: palette.muted, fontSize: 12),
           ),
-        Flexible(
-          child: Text(
-            price == null ? '--' : '\$${_price(price)}',
-            style: TextStyle(
-              color: palette.ink,
-              fontSize: 15,
-              fontWeight: FontWeight.bold,
-            ),
+        Text(
+          price == null ? '--' : '\$${_price(price)}',
+          style: TextStyle(
+            color: palette.ink,
+            fontSize: 15,
+            fontWeight: FontWeight.bold,
           ),
         ),
+        if (change != null)
+          Padding(
+            padding: const EdgeInsets.only(left: AppTokens.space2),
+            child: _Change(percent: change),
+          ),
       ],
     );
     return LayoutBuilder(
@@ -134,18 +138,65 @@ class _Header extends StatelessWidget {
               children: [
                 Expanded(child: title),
                 const SizedBox(width: AppTokens.space3),
-                priceText,
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: constraints.maxWidth * 0.55,
+                  ),
+                  child: priceText,
+                ),
               ],
             ),
     );
   }
 }
 
+/// Change since the open of the period. The sign and the arrow carry the
+/// direction, because the palette is monochrome.
+class _Change extends StatelessWidget {
+  const _Change({required this.percent});
+
+  final double percent;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final amount = percent.abs().toStringAsFixed(2);
+    // A change that rounds to zero has no direction.
+    final direction = double.parse(amount) == 0 ? 0 : percent.sign.toInt();
+    final (sign, word, color) = switch (direction) {
+      1 => ('+', 'Tăng', palette.positive),
+      -1 => ('-', 'Giảm', palette.negative),
+      _ => ('', 'Thay đổi', palette.muted),
+    };
+    return Semantics(
+      label: '$word $amount% so với giá mở cửa',
+      excludeSemantics: true,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (direction != 0)
+            Icon(
+              direction > 0 ? Icons.arrow_drop_up : Icons.arrow_drop_down,
+              size: 20,
+              color: color,
+            ),
+          Text(
+            '$sign$amount%',
+            style: TextStyle(
+              color: color,
+              fontSize: 14,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// The month or year that is running now.
-DateTime _currentPeriod(WidgetRef ref) => AppTimeZone.now(
-  ref.read(appTimeZoneProvider),
-  instant: ref.read(fractalClockProvider)().toUtc(),
-);
+DateTime _currentPeriod(WidgetRef ref) =>
+    ref.read(fractalClockProvider)().toUtc();
 
 class _PeriodPicker extends ConsumerWidget {
   const _PeriodPicker({required this.isYear});

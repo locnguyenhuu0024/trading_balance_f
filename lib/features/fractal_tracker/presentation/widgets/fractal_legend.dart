@@ -63,6 +63,11 @@ class FractalLegend extends StatelessWidget {
           ),
         const SizedBox(height: AppTokens.space2),
         Text(
+          'Số % cạnh giá: mức tăng giảm so với giá mở cửa của khung.',
+          style: style,
+        ),
+        const SizedBox(height: AppTokens.space2),
+        Text(
           'Biểu đồ nến dọc thể hiện độ dài ngắn (biên độ giá) của từng phân đoạn thời gian nhỏ.',
           style: style,
         ),

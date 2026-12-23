@@ -71,7 +71,6 @@ class _FractalScreenState extends ConsumerState<FractalScreen> {
         .profile
         .label;
     final selectedCoin = ref.watch(selectedCoinProvider);
-    final timeZoneId = ref.watch(appTimeZoneProvider);
     final palette = AppPalette.of(context);
 
     return Scaffold(
@@ -123,7 +122,7 @@ class _FractalScreenState extends ConsumerState<FractalScreen> {
                   vertical: AppTokens.space2,
                 ),
                 child: Text(
-                  'Nguồn giá: $label',
+                  'Nguồn giá: $label · Giờ nến: UTC',
                   style: TextStyle(color: palette.muted, fontSize: 12),
                 ),
               ),
@@ -146,7 +145,7 @@ class _FractalScreenState extends ConsumerState<FractalScreen> {
                             physics: const AlwaysScrollableScrollPhysics(),
                             children: [
                               for (final (index, child) in [
-                                _heading(state, timeZoneId, palette),
+                                _heading(state, palette),
                                 for (final frame in state.frames)
                                   FractalCard(
                                     key: ValueKey(frame.timeframe),
@@ -175,11 +174,7 @@ class _FractalScreenState extends ConsumerState<FractalScreen> {
     );
   }
 
-  Widget _heading(
-    FractalPageState state,
-    String timeZoneId,
-    AppPalette palette,
-  ) => Padding(
+  Widget _heading(FractalPageState state, AppPalette palette) => Padding(
     padding: const EdgeInsets.only(bottom: AppTokens.space4),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -195,9 +190,7 @@ class _FractalScreenState extends ConsumerState<FractalScreen> {
           ),
         ),
         const SizedBox(width: AppTokens.space2),
-        Expanded(
-          child: _LiveBadge(state: state, timeZoneId: timeZoneId),
-        ),
+        Expanded(child: _LiveBadge(state: state)),
       ],
     ),
   );
@@ -213,10 +206,9 @@ class _FractalScreenState extends ConsumerState<FractalScreen> {
 }
 
 class _LiveBadge extends StatelessWidget {
-  const _LiveBadge({required this.state, required this.timeZoneId});
+  const _LiveBadge({required this.state});
 
   final FractalPageState state;
-  final String timeZoneId;
 
   @override
   Widget build(BuildContext context) {
@@ -226,7 +218,7 @@ class _LiveBadge extends StatelessWidget {
         ? 'LIVE'
         : priceAt == null
         ? 'Đang kết nối'
-        : 'Mất kết nối · ${AppTimeZone.formatEpochMilliseconds(timeZoneId, priceAt.millisecondsSinceEpoch, pattern: 'HH:mm:ss')}';
+        : 'Mất kết nối · ${AppTimeZone.formatEpochMilliseconds(fractalTimeZoneId, priceAt.millisecondsSinceEpoch, pattern: 'HH:mm:ss')} UTC';
     return Row(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [

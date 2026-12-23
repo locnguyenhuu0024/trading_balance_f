@@ -104,7 +104,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   static const _timeZoneDescription =
-      'Áp dụng cho toàn bộ mốc thời gian trong ứng dụng.';
+      'Áp dụng cho các mốc thời gian trong ứng dụng, trừ BMAG luôn theo UTC.';
 
   bool _isSavingAvatar = false;
   bool _hasUserChangedAvatar = false;

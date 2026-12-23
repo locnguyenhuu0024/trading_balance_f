@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trading_balance_f/core/theme/app_theme.dart';
+import 'package:trading_balance_f/core/timezone/app_time_zone.dart';
+import 'package:trading_balance_f/features/fractal_tracker/data/fractal_model.dart';
 import 'package:trading_balance_f/features/fractal_tracker/presentation/fractal_screen.dart';
 import 'package:trading_balance_f/features/fractal_tracker/presentation/providers/fractal_provider.dart';
 import 'package:trading_balance_f/features/fractal_tracker/presentation/widgets/fractal_card.dart';
@@ -27,6 +29,7 @@ void main() {
     double textScale = 1,
     DateTime? listedAt,
     Brightness brightness = Brightness.light,
+    List<Override> overrides = const [],
   }) async {
     addTearDown(tester.view.reset);
     tester.view.devicePixelRatio = 1;
@@ -42,7 +45,10 @@ void main() {
     )..price = 104;
     await tester.pumpWidget(
       ProviderScope(
-        overrides: fractalOverrides(source, clock: clock),
+        overrides: [
+          ...fractalOverrides(source, clock: clock),
+          ...overrides,
+        ],
         child: MaterialApp(
           theme: brightness == Brightness.light
               ? AppTheme.light
@@ -117,6 +123,73 @@ void main() {
     expect(find.bySemanticsLabel(RegExp('Vạch giá mở cửa')), findsNWidgets(4));
     await close(tester);
   });
+
+  testWidgets('every frame shows its change against its own open', (
+    tester,
+  ) async {
+    await open(tester);
+    // The price is 104; the opens are 103.25, 96.5, 100.75 and 114.75.
+    for (final (timeframe, text, spoken) in [
+      ('D1', '+0.73%', 'Tăng 0.73%'),
+      ('W1', '+7.77%', 'Tăng 7.77%'),
+      ('M1', '+3.23%', 'Tăng 3.23%'),
+      ('Y1', '-9.37%', 'Giảm 9.37%'),
+    ]) {
+      expect(inCard(timeframe, find.text(text)), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp('$spoken so với giá mở cửa')),
+        findsOneWidget,
+      );
+    }
+    // The change follows the live price without new candles.
+    final reads = source.calls.length;
+    source.price = 103.25;
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(inCard('D1', find.text('0.00%')), findsOneWidget);
+    expect(source.calls.length, reads);
+    await close(tester);
+  });
+
+  test('change needs an open and a price', () {
+    FractalData data(double? open, double? price) => FractalData(
+      timeframeLabel: 'D1',
+      quarters: [
+        QuarterData('1')
+          ..open = open
+          ..high = 1
+          ..low = 1
+          ..close = price,
+      ],
+      currentPrice: price,
+    );
+    expect(data(200, 150).changePercent, -25);
+    expect(data(null, null).changePercent, isNull);
+    expect(data(0, 5).changePercent, isNull);
+  });
+
+  testWidgets('the page is in UTC whatever the settings say', (tester) async {
+    await open(
+      tester,
+      overrides: [
+        appTimeZoneProvider.overrideWith((ref) => 'Asia/Ho_Chi_Minh'),
+      ],
+    );
+    expect(find.textContaining('Giờ nến: UTC'), findsOneWidget);
+    // 12:30 UTC is 19:30 in Ho Chi Minh City; the day is 52.1% over in UTC.
+    expect(inCard('D1', find.text('52.1%')), findsOneWidget);
+    expect(inCard('D1', find.text('103.25')), findsOneWidget);
+    await close(tester);
+  });
+
+  for (final width in [470.0, 800.0]) {
+    testWidgets('the wide header fits large text at $width', (tester) async {
+      await open(tester, width: width, height: 4200, textScale: 2);
+      expect(tester.takeException(), isNull);
+      expect(inCard('Y1', find.text('-9.37%')), findsOneWidget);
+      await close(tester);
+    });
+  }
 
   test('chart positions', () {
     expect(fractalChartY(100, 100, 200, 60), 60);

@@ -30,17 +30,17 @@ void main() {
     expect(month.quarters[1].open, 200);
   });
 
-  test('daily candles follow the local day', () async {
-    // 17:00 UTC on 9 January opens 10 January in Ho Chi Minh City.
+  test('daily candles follow UTC whatever the settings say', () async {
+    // 17:00 UTC on 9 January is already 10 January in Ho Chi Minh City.
     final source = FakeMarketSource(
       priceAt: (hour) => hour == DateTime.utc(2024, 1, 9, 17) ? 300 : 100,
     );
     final month = await _frame(source, 'M1', 'Asia/Ho_Chi_Minh');
     expect(month.subCandles, hasLength(31));
-    expect(month.subCandles[8].high, 100);
-    expect(month.subCandles[9].label, '10');
-    expect(month.subCandles[9].open, 300);
-    expect(month.subCandles[9].close, 100);
+    expect(month.subCandles[8].label, '9');
+    expect(month.subCandles[8].high, 300);
+    expect(month.subCandles[9].high, 100);
+    expect(month.quarters.first.startTime!.toUtc().hour, 0);
   });
 
   test('a year behind UTC keeps January to December', () async {

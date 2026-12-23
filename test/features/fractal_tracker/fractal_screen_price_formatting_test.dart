@@ -171,7 +171,7 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text('Nguồn giá: Binance'), findsOneWidget);
+    expect(find.text('Nguồn giá: Binance · Giờ nến: UTC'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

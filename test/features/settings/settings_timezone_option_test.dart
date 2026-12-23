@@ -47,7 +47,9 @@ void main() {
     expect(selector, findsOneWidget);
     expect(infoButton, findsOneWidget);
     expect(
-      find.text('Áp dụng cho toàn bộ mốc thời gian trong ứng dụng.'),
+      find.text(
+        'Áp dụng cho các mốc thời gian trong ứng dụng, trừ BMAG luôn theo UTC.',
+      ),
       findsNothing,
     );
 
@@ -55,7 +57,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('Áp dụng cho toàn bộ mốc thời gian trong ứng dụng.'),
+      find.text(
+        'Áp dụng cho các mốc thời gian trong ứng dụng, trừ BMAG luôn theo UTC.',
+      ),
       findsOneWidget,
     );
     expect(find.text('Đóng'), findsOneWidget);
@@ -63,7 +67,9 @@ void main() {
     await tester.tap(find.text('Đóng'));
     await tester.pumpAndSettle();
     expect(
-      find.text('Áp dụng cho toàn bộ mốc thời gian trong ứng dụng.'),
+      find.text(
+        'Áp dụng cho các mốc thời gian trong ứng dụng, trừ BMAG luôn theo UTC.',
+      ),
       findsNothing,
     );
 

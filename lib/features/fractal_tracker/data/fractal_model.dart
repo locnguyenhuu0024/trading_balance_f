@@ -56,6 +56,15 @@ class FractalData {
 
   /// Open of the whole period.
   double? get openPrice => _filled.firstOrNull?.open;
+
+  /// Change of [currentPrice] against [openPrice], in percent.
+  double? get changePercent {
+    final open = openPrice;
+    final price = currentPrice;
+    if (open == null || open == 0 || price == null) return null;
+    return (price - open) / open * 100;
+  }
+
   double? get high =>
       isEmpty ? null : _filled.map((quarter) => quarter.high!).reduce(math.max);
   double? get low =>
