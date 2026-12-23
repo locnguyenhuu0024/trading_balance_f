@@ -181,6 +181,8 @@ Default off. Rollback: revert feature files; user removes pubspec entries.
 | 5.0 | Revision 5 added (full-body framing, size slider) — APPROVED 2026-11-27 | User request 2026-11-27 |
 | 6.0 | Revision 6 (VRMA dances and gestures, motion level setting) — APPROVED 2026-11-28; T159–T162 PASS | User request 2026-11-28 |
 | 6.1 | Revision 6.1 (dance redesign) — APPROVED 2026-11-28; T163 PASS | User report 2026-11-28 |
+| 7.0 | Revision 7 (outfit fit, motion smoothing) — APPROVED 2026-12-23; T166, T167 PASS (T167 after R01); device check pending | User report 2026-12-23 |
+| 8.0 | Revision 8 (body proportions) — APPROVED 2026-12-23; T168 PASS (R01, R02) | User request 2026-12-23 |
 | 4.0 | Revision 4 added (outfit mixing; supersedes 3.1 plan) — READY_FOR_APPROVAL | User request 2026-11-24 |
 | 3.1 | Revision 3.1 added (Donut part mapping, initial colours) — READY_FOR_APPROVAL | T152 device findings |
 | 3.0 | Revision 3 added (colour customization) — READY_FOR_APPROVAL | User request 2026-11-24 |
@@ -380,3 +382,60 @@ Fan-out Required: NO (one material workstream: clip authoring in `tools/avatar/m
 
 ### Verification
 Coordinator runs Blender twice, strict validation, byte-identity of the other 7 clips, reproducible bundle and node tests, Chromium frame strip on both models sent to the user, iOS simulator double-tap check; Flutter suite unaffected (no Dart change).
+
+## Revision 7 — outfit fit and motion smoothness (2026-12-23)
+
+Plan ID: PLAN-20261223-pnl-avatar-3d-r7
+Status: APPROVED (user, 2026-12-23)
+Tier: M
+Implements: REQ-246..REQ-250; AC-245..AC-249. Decisions CD-29..CD-32.
+
+### Planning workstreams
+Fan-out Required: NO (`SINGLE_MATERIAL_WORKSTREAM`: the avatar page runtime in `tools/avatar/src`; no Flutter, wire-protocol, asset or backend change).
+
+### Tasks (serial; both edit `main.js` and the bundle)
+| Task | REQ/AC | Depends | Class | Route |
+|---|---|---|---|---|
+| T166 outfit rebind and body mask | REQ-246, REQ-247; AC-245, AC-246 | — | E4 | gpt-6.2-sol / high |
+| T167 motion pacing, smoothing and easing | REQ-248..REQ-250; AC-247..AC-249 | T166 PASS | E4 | gpt-6.2-sol / high |
+
+E4: interdependent skinning invariants (T166); timing, blending and foot-plant invariants (T167).
+
+### Verification
+Node suite, reproducible bundle, Chromium render matrix, `flutter analyze`, Flutter avatar tests and web build by the coordinator. Android device check by the user. iOS cannot be built on this Windows host.
+
+### Risks
+60 fps raises GPU use while moving. Smoothing slightly softens clap and wave. A raised arm may show the masked upper arm inside the sleeve; `cheer` and `stretch` are in the render matrix for this.
+
+### Rollback
+Revert the task commits; there is no data, protocol or asset migration.
+
+## Revision 8 — body proportions (2026-12-23)
+
+Plan ID: PLAN-20261223-pnl-avatar-3d-r8
+Status: APPROVED (user, 2026-12-23)
+Tier: M
+Implements: REQ-251..REQ-253; AC-250..AC-253. Decisions CD-33..CD-35.
+
+### Planning workstreams
+| Workstream | Material | Independent | Route | Run | Adoption |
+|---|---|---|---|---|---|
+| Avatar page runtime | YES | YES | native Claude child (model/effort not observable) | RSN-R8-A | Adopted: helper-bone classes, skirt class, sole lift, pristine capture, clip rebasing, framing expansion, tail preservation |
+| Flutter settings, storage, wiring | YES | YES | native Claude child (model/effort not observable) | RSN-R8-B | Adopted: tab enum, save order and three-store rollback, full framing on the body tab, accessibility |
+
+Fan-out Required: YES · Required 2 · Actual 2 · Compliance: PASS (effort UNVERIFIABLE). The children reviewed the technical contract after the user approved the feature plan; user-visible scope did not change.
+
+### Tasks (serial)
+| Task | REQ/AC | Depends | Class | Route |
+|---|---|---|---|---|
+| T168 body runtime and bundle | REQ-251, REQ-252; AC-250..AC-252 | T167 PASS | E4 | gpt-6.2-sol / high |
+| T169 "Cơ thể" tab, storage, wiring | REQ-251, REQ-253; AC-253 | T168 PASS | E3 | gpt-6.2-sol / medium |
+
+### Verification
+Node suite, reproducible bundle, Chromium matrix; `flutter analyze`, related and full Flutter tests, web build. User checks on a phone.
+
+### Risks
+Three storage keys are not written atomically (a process kill mid-save can mix them; accepted). Spring-tail preservation uses private three-vrm fields, feature-detected.
+
+### Rollback
+Drop the task changes; the `AVATAR_BODIES` key is ignored by older builds.

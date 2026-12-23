@@ -465,3 +465,51 @@ The dance looks wrong: both arms go up, both legs lift, and the body sways side 
 
 ### Decisions
 CD-27: keep feet planted by a computed hips drop (foot-plant pass) instead of hand-keyed hips offsets. CD-28: only `dance.vrma` and the script change; the runtime bundle is rebuilt only to inline the new clip.
+
+## Revision 7 — outfit fit and motion smoothness (2026-12-23)
+
+Status: APPROVED (user, 2026-12-23). User report 2026-12-23: gestures are not smooth; swapping outfits makes the chest disappear.
+
+### Observed facts
+| ID | Evidence |
+|---|---|
+| OBS-260 | three-vrm spring-bone joints set `bone.matrixAutoUpdate = false` on the donor. `source.clone(false)` in `transferDonor` copies that flag and the stale local matrix, so the flipped position never applies: `donor:J_Sec_*_Bust*` sits behind the back (z −0.073 instead of +0.068) and the skirt bones are mirrored. This collapses the chest. |
+| OBS-261 | Pixiv raw bones have rest rotations (hips 13.5°, chest 7.7°, upper chest 16.2°, shoulders 8.1°); Donut bones have none. `flip · donorInverse` assumes equal rest orientation, which twists the collar, neck and torso. |
+| OBS-262 | The Pixiv `Body_00_SKIN` mesh is cut out under its own shirt (open edges near y 1.10 and 1.23–1.31). Under the borrowed dress the remaining torso and shoulder skin pokes through, and a black gap shows at the waist. |
+| OBS-263 | `frame()` gates at exactly 33.33 ms. Simulated with ±0.3 ms vsync jitter, 40% of frames land at 17/50 ms (60 Hz), 22/44 ms (90 Hz) or 25/42 ms (120 Hz) instead of 33 ms. |
+| OBS-264 | All 8 clips are baked at 20 fps with LINEAR interpolation. Joint speed changes in steps of up to 247°/s (849°/s in the dance entry). |
+| OBS-265 | Pat tilt, petting sway, sad head pitch, happy bounce and swipe yaw are written without easing, so they jump in one frame. Breathing stops completely during clips, and `think`, `stretch`, `headInHands` and `shrug` hold still for 32–52% of their length. |
+
+A scratch prototype (outside the repository) confirmed the fixes for OBS-260..262 in Chromium: chest, collar, shoulders and waist render correctly from front, 57° and 90°; removing the outfit restores the original clothes. Smoothing (σ = 30 ms) cut the speed steps by 54–77% with ≤ 5° pose deviation (dance 10°). The motion changes have not been prototyped at runtime.
+
+### Requirements
+- REQ-246 (rebind): borrowed meshes keep their donor bind shape on the target, moved only by the per-bone rest translation difference, independent of rest rotations and of the pose at transfer time. Cloned donor bones update their matrices.
+- REQ-247 (body mask): while `donut-chan:outfit` is shown on Pixiv, target body triangles fully under the dress are not drawn; removing it or a donor failure restores the original index.
+- REQ-248 (pacing): evenly spaced frames. Target 60 fps while a clip, reaction, petting, pointer or unsettled easing is active, otherwise 30 fps; reduced motion stays at 30 fps.
+- REQ-249 (clip smoothing): clips are resampled at 60 Hz with a Gaussian filter at load; arms and head trail the torso slightly; legs and hips are never delayed, so feet stay planted.
+- REQ-250 (easing): procedural head, bounce and yaw changes ease in and out; a light breathing layer continues during clips; clip fades are 0.45 s in and 0.55 s out.
+
+### Acceptance criteria
+- AC-245: node tests prove each rebound bone maps bind vertices by translation · flip with rotated target rests, and cloned bones have `matrixAutoUpdate === true`.
+- AC-246: coordinator Chromium renders (front, 57°, 90°, back; half and full; idle plus `cheer`, `dance`, `stretch`): full chest, no skin poke-through, no black gap; outfit off matches the original; recolouring still works.
+- AC-247: node tests with jittered 60/90/120/144 Hz timestamps show a single frame interval after warm-up.
+- AC-248: node tests on all 8 real clips: speed steps reduced ≥ 50%, deviation ≤ 12°, endpoints and duration kept, unit quaternions. Dance lower foot stays within 0.015 m of the floor.
+- AC-249: no procedural channel moves more than 25% of its step in one 60 Hz frame. The user approves the motion on a device.
+
+### Decisions
+CD-29: rest poses come from skeleton bind inverses, not live matrices. CD-30: mask the body by an alternate index computed from bind positions; model files stay unchanged. CD-31: smooth at runtime instead of re-exporting from Blender; `.vrma` files stay byte-identical. CD-32: 60 fps only while moving, to limit battery use.
+
+## Revision 8 — body proportions (2026-12-23)
+
+Status: APPROVED (user, 2026-12-23: "Làm đủ 5 thanh … kèm dáng có sẵn").
+
+Observed (scratch prototype in Chromium, both models, with the borrowed dress): scaling the bind inverses per bone and moving the joints gives clean proportions without editing model files, 1-3 ms per change. A 125% head sinks the hands into the hair in `headInHands`; long legs approach the top edge of the frame.
+
+- REQ-251 (shape): five integer percents, 100 = original: build 85-120, legs 88-112, arms 90-112, shoulders 90-115, head 85-115. Build changes the whole figure evenly. There is no separate bust or hip control and no overall height control (display size already covers it).
+- REQ-252 (runtime): `{"v":1,"type":"setBody","body":{build,legs,arms,shoulders,head}}`, all five keys required. Clothes, hair, skirts, colliders, clips, framing and hit tests follow the shape. Soles stay on the floor. A change never cancels a clip.
+- REQ-253 (app): a "Cơ thể" tab with five sliders, presets (Mặc định, Thon, Đầy đặn, Chân dài, Chibi) and reset; saved per model; applied on the home avatar.
+- AC-250: node tests on both real models at every slider extreme: finite values, soles within 1 mm of the floor, left/right symmetry, 100% restores the original matrices exactly.
+- AC-251: applying the body before or after the outfit gives identical results; setting A then B equals B.
+- AC-252: Chromium matrix: both models, dress on/off, extremes and presets, all 8 clips, half and full framing: no crop, tear or hair jump.
+- AC-253: Flutter tests for codec, tabs, live preview, one save with rollback of all three stores, startup restore and home wiring.
+- CD-33: non-inherited per-bone scale in the bind inverses, not node scale (avoids shear). CD-34: always recompute from pristine captured values. CD-35: the preview uses full framing on the body tab.

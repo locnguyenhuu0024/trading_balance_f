@@ -1,0 +1,50 @@
+{
+  "task_id": "T169",
+  "approved_plan_id": "PLAN-20261223-pnl-avatar-3d-r8",
+  "task_file": "tasks/task_169_avatar_body_tab.md",
+  "optcodex_variant": "personal",
+  "optcodex_version": "1.5.1",
+  "baseline_version": "1.2.3",
+  "optcodex_source_revision": "cb599908d6d37a76dd82f4a2dfe7895a55dc522d",
+  "agent_role": "implementation_executor",
+  "route_class": "E3",
+  "route_binding": "EXPLICIT",
+  "parent_route_inheritance": "FORBIDDEN",
+  "model": "gpt-6.2-sol",
+  "effort": "medium",
+  "planning_fanout": {
+    "required": true,
+    "status": "PASS",
+    "required_workstreams": 2,
+    "collected_workstreams": 2,
+    "reason": "MATERIAL_RUNTIME_AND_FLUTTER"
+  },
+  "allowed_writes": [
+    "lib/features/avatar/domain/avatar_body.dart",
+    "test/features/avatar/avatar_body_test.dart",
+    "lib/features/avatar/presentation/avatar_renderer.dart",
+    "lib/features/avatar/presentation/avatar_renderer_native.dart",
+    "lib/features/avatar/presentation/avatar_renderer_web.dart",
+    "lib/features/avatar/presentation/avatar_view.dart",
+    "lib/features/avatar/presentation/floating_avatar.dart",
+    "lib/features/portfolio/presentation/portfolio_screen.dart",
+    "lib/features/settings/presentation/settings_avatar_customize_page.dart",
+    "lib/core/security/secure_storage_helper.dart",
+    "lib/main.dart",
+    "test/features/avatar/floating_avatar_test.dart",
+    "test/features/settings/settings_avatar_customize_page_test.dart",
+    "test/features/settings/settings_avatar_model_picker_test.dart",
+    "test/features/portfolio/portfolio_avatar_test.dart",
+    "test/core/widgets/app_startup_test.dart"
+  ],
+  "dependencies": [
+    {
+      "task_id": "T168",
+      "status": "PASS"
+    }
+  ],
+  "timeout_seconds": 3600,
+  "domain": "mobile",
+  "terra_trial": null,
+  "route_override": null
+}
