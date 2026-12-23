@@ -1,6 +1,6 @@
 # Implementation Plan: BMAG page upgrade
 
-Status: APPROVED (user, chat, 2026-12-23, "Duyệt, làm luôn")
+Status: COMPLETE (2026-12-23)
 Revision: 1
 Date: 2026-12-23
 Tier: M
@@ -37,3 +37,10 @@ Not covered here: iOS build (Windows host); phone check by the user.
 ## Rollback
 
 Revert the task commits. The stored coin key is ignored by older builds.
+
+## Final verification
+- Whole Flutter suite passed, run in parts. Three strategy widget tests failed in a loaded parallel run, failed the same way on the code from before T170, and passed when run alone.
+- Analyzer clean. `flutter build web` exit 0. `dart format` reports only `test/features/avatar/avatar_colors_test.dart`, which this plan does not touch.
+- Web build with live OKX data: open, high and low of all four frames equal the values computed separately from daily candles; only the ticker is read each second; the coin survives a reload.
+- Binance: the app's adapter against the live public API gives the same values as daily candles for all four frames. The Binance screen itself was not opened, because it needs an account connection.
+- Not done: iOS build, phone check, independent audit (same session wrote and audited).

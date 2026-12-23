@@ -1,6 +1,6 @@
 # Design Specification: BMAG page upgrade
 
-Status: APPROVED (user, chat, 2026-12-23, "Duyệt, làm luôn")
+Status: COMPLETE (2026-12-23)
 Revision: 1
 Date: 2026-12-23
 Tier: M
