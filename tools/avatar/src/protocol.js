@@ -1,3 +1,4 @@
+import {BODY_RANGES} from './body.js';
 import {FRAMING_MODES} from './framing.js';
 import {DONORS, ITEMS} from './items.js';
 import {MOODS} from './mood.js';
@@ -7,6 +8,7 @@ import {PARTS} from './recolor.js';
 const moods = Object.keys(MOODS);
 const phases = ['down', 'move', 'up', 'cancel'];
 const hexColor = /^#[0-9a-f]{6}$/i;
+const bodyRanges = Object.entries(BODY_RANGES);
 
 function validChunk({i, n, b64}) {
   return Number.isSafeInteger(i) && Number.isSafeInteger(n) && i >= 0 && i < n &&
@@ -35,6 +37,18 @@ export function parse(raw) {
       valid = FRAMING_MODES.includes(msg.mode);
       fieldCount = 1;
       break;
+    case 'setBody': {
+      const {body} = msg;
+      valid = Object.prototype.propertyIsEnumerable.call(msg, 'body') &&
+        body !== null && typeof body === 'object' && !Array.isArray(body) &&
+        Reflect.ownKeys(body).filter((key) => Object.prototype.propertyIsEnumerable.call(body, key)).length ===
+          bodyRanges.length &&
+        bodyRanges.every(([key, [min, max]]) =>
+          Object.prototype.propertyIsEnumerable.call(body, key) &&
+          Number.isInteger(body[key]) && body[key] >= min && body[key] <= max);
+      fieldCount = 1;
+      break;
+    }
     case 'setColors': {
       const {colors} = msg;
       valid = Object.prototype.propertyIsEnumerable.call(msg, 'colors') &&

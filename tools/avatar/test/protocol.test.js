@@ -2,6 +2,39 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {parse} from '../src/protocol.js';
 
+test('RED-168 / GREEN-168 accepts body proportions at both bounds', () => {
+  for (const body of [
+    {build: 85, legs: 88, arms: 90, shoulders: 90, head: 85},
+    {build: 120, legs: 112, arms: 112, shoulders: 115, head: 115},
+  ]) {
+    const msg = {v: 1, type: 'setBody', body};
+    assert.deepEqual(parse(msg), {ok: true, msg});
+    assert.deepEqual(parse(JSON.stringify(msg)), {ok: true, msg});
+  }
+});
+
+test('setBody requires exactly five own enumerable bounded integers', () => {
+  const body = {build: 100, legs: 100, arms: 100, shoulders: 100, head: 100};
+  const msg = {v: 1, type: 'setBody'};
+  const limits = {build: [85, 120], legs: [88, 112], arms: [90, 112],
+    shoulders: [90, 115], head: [85, 115]};
+  for (const [key, [min, max]] of Object.entries(limits)) {
+    const {[key]: omitted, ...partial} = body;
+    for (const invalid of [partial, Object.create(body), ...[min - 1, max + 1, 100.5, '100']
+      .map((value) => ({...body, [key]: value}))]) {
+      assert.equal(parse({...msg, body: invalid}).ok, false);
+    }
+  }
+  for (const invalid of [null, [], {...body, hips: 100}, {...body, [Symbol()]: 100}]) {
+    assert.equal(parse({...msg, body: invalid}).ok, false);
+  }
+  const hiddenHead = Object.defineProperty({...body}, 'head', {enumerable: false});
+  assert.equal(parse({...msg, body: hiddenHead}).ok, false);
+  assert.equal(parse(Object.assign(Object.create({body}), msg)).ok, false);
+  const hiddenExtra = Object.defineProperty({...body}, 'metadata', {value: true});
+  assert.equal(parse({...msg, body: hiddenExtra}).ok, true);
+});
+
 test('rejects an unsupported version, unknown type, and non-JSON payload', () => {
   for (const raw of ['{"v":2,"type":"setMood"}', '{"v":1,"type":"unknown"}', 'invalid JSON']) {
     assert.equal(parse(raw).ok, false);

@@ -1,5 +1,7 @@
 import {Vector3} from 'three';
 
+export const HIT_RADII = Object.freeze({head: 0.11, body: 0.16});
+
 export function createHitTest(camera, canvas) {
   const headPoint = new Vector3();
   const chestPoint = new Vector3();
@@ -21,16 +23,16 @@ export function createHitTest(camera, canvas) {
     return Math.abs(radiusPoint.x - point.x);
   }
 
-  return (x, y, bones) => {
+  return (x, y, bones, radii = HIT_RADII) => {
     if (!bones) return 'outside';
 
     bones.head.getWorldPosition(headPoint);
-    const headRadius = projectRadius(headPoint, 0.11);
+    const headRadius = projectRadius(headPoint, radii.head);
     if (Math.hypot(x - headPoint.x, y - headPoint.y) <= headRadius) return 'head';
 
     bones.chest.getWorldPosition(chestPoint);
     bones.hips.getWorldPosition(hipsPoint);
-    const bodyRadius = projectRadius(chestPoint, 0.16);
+    const bodyRadius = projectRadius(chestPoint, radii.body);
     toScreen(hipsPoint);
     const dx = hipsPoint.x - chestPoint.x;
     const dy = hipsPoint.y - chestPoint.y;

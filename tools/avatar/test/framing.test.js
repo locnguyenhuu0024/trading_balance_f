@@ -59,3 +59,21 @@ test('RED-157 / GREEN-157 preserves half-body framing with or without footY', ()
     }
   }
 });
+
+test('body framing preserves the original camera at 100 and fits high crowns', () => {
+  const bounds = {headY: 1.395, hipsY: 0.908, footY: 0.1};
+  const neutral = {...bounds, crownY: 1.59, headFactor: 1};
+  const tall = {...neutral, crownY: 1.85, headFactor: 1.15, hipsY: 1.008};
+  for (const mode of FRAMING_MODES) {
+    const base = frame(bounds, mode);
+    assert.deepEqual(frame(bounds, mode, neutral), base);
+    const expanded = frame(bounds, mode, tall);
+    assert.ok(expanded.centerY + expanded.halfHeight >= tall.crownY + 0.08 * tall.headFactor - 1e-10);
+    if (mode === 'full') {
+      assert.ok(Math.abs(expanded.centerY - expanded.halfHeight - (base.centerY - base.halfHeight)) < 1e-10);
+    } else {
+      assert.ok(Math.abs(expanded.centerY - base.centerY - 0.1) < 1e-10);
+      assert.equal(frame(bounds, mode, {...tall, crownY: 1.59}).halfHeight, base.halfHeight);
+    }
+  }
+});

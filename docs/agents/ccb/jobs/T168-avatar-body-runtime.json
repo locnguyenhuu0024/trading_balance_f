@@ -1,0 +1,36 @@
+{
+  "task_id": "T168",
+  "approved_plan_id": "PLAN-20261223-pnl-avatar-3d-r8",
+  "task_file": "tasks/task_168_avatar_body_runtime.md",
+  "optcodex_variant": "personal",
+  "optcodex_version": "1.5.1",
+  "baseline_version": "1.2.3",
+  "optcodex_source_revision": "cb599908d6d37a76dd82f4a2dfe7895a55dc522d",
+  "agent_role": "implementation_executor",
+  "route_class": "E4",
+  "route_binding": "EXPLICIT",
+  "parent_route_inheritance": "FORBIDDEN",
+  "model": "gpt-6.2-sol",
+  "effort": "high",
+  "planning_fanout": {
+    "required": true,
+    "status": "PASS",
+    "required_workstreams": 2,
+    "collected_workstreams": 2,
+    "reason": "MATERIAL_RUNTIME_AND_FLUTTER"
+  },
+  "allowed_writes": [
+    "tools/avatar/src/main.js",
+    "assets/avatar/avatar.bundle.js"
+  ],
+  "dependencies": [
+    {
+      "task_id": "T167",
+      "status": "PASS"
+    }
+  ],
+  "timeout_seconds": 3600,
+  "domain": "mobile",
+  "terra_trial": null,
+  "route_override": null
+}

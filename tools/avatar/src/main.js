@@ -7,13 +7,14 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {VRMLoaderPlugin, VRMUtils} from '@pixiv/three-vrm';
 import {createVRMAnimationClip, VRMAnimationLoaderPlugin, VRMLookAtQuaternionProxy} from '@pixiv/three-vrm-animation';
 import {blendQuat, clampHips, spring, weightAt} from './blend.js';
+import {captureBody, DEFAULT_BODY, rebaseHips} from './body.js';
 import {maskIndex} from './bodymask.js';
 import {connect, send} from './bridge.js';
 import {createAssembler} from './chunks.js';
 import {CLIP_BYTES} from './clips.js';
-import {frame as frameAvatar} from './framing.js';
+import {frame as frameAvatar, HEAD_MARGIN} from './framing.js';
 import {createClassifier} from './gesture.js';
-import {createHitTest} from './hit.js';
+import {createHitTest, HIT_RADII} from './hit.js';
 import {ITEMS, itemForMaterial, resolveOutfit} from './items.js';
 import {motion, step, targets} from './mood.js';
 import {MODELS, resolveModel} from './models.js';
@@ -84,20 +85,15 @@ function disposeDonor(scene, keptGroups) {
   for (const image of releasedImages) image.close();
 }
 
-function transferDonor(donor, target) {
+function transferDonor(donor, target, bodyRig) {
   VRMUtils.removeUnnecessaryVertices(donor.scene);
   donor.scene.updateMatrixWorld(true);
 
   const flip = flipFor(donor.meta?.metaVersion, target.meta?.metaVersion);
   const mappedBones = new Map();
-  const targetRests = new Map();
+  const {targetRests} = bodyRig;
   target.scene.traverse((object) => {
     if (object.isBone && object.name.startsWith('J_Bip')) mappedBones.set(boneKey(object.name), {bone: object});
-    if (!object.isSkinnedMesh) return;
-    const {bones, boneInverses} = object.skeleton;
-    for (const [i, bone] of bones.entries()) {
-      if (boneInverses[i] && !targetRests.has(bone)) targetRests.set(bone, boneInverses[i].clone().invert());
-    }
   });
   const rootBinding = {bone: target.scene, rest: bindMatrix(), shift: bindMatrix()};
   const boneAttachments = [];
@@ -154,7 +150,8 @@ function transferDonor(donor, target) {
   }
   for (const [parent, bone] of boneAttachments) parent.add(bone);
   for (const group of groups.values()) target.scene.add(group);
-  return {groups, materials: [...materials], targetRests};
+  bodyRig.registerDonor(groups.values());
+  return {groups, materials: [...materials]};
 }
 
 function bodyMaskBounds(target, targetRests) {
@@ -216,6 +213,13 @@ document.addEventListener('DOMContentLoaded', () => {
   let bones;
   let framingMode = 'full';
   let bounds;
+  let body = DEFAULT_BODY;
+  let bodyRig;
+  let bodyDirty = false;
+  let shapedFraming;
+  let bodyRevision = 0;
+  let framedBodyRevision = 0;
+  let hitRadii = HIT_RADII;
   let baseHalfHeight = camera.top;
   let viewportWidth;
   let viewportHeight;
@@ -240,7 +244,6 @@ document.addEventListener('DOMContentLoaded', () => {
   let outfitGroups = new Map();
   let borrowedMaterials = [];
   const targetMeshes = [];
-  let targetRests;
   const bodyMasks = new Map();
   let donorState = 'none';
   let donorChunks;
@@ -376,7 +379,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function applyBodyMask(coversBody) {
     if (coversBody && !bodyMasks.size) {
-      const bounds = bodyMaskBounds(vrm, targetRests);
+      const bounds = bodyMaskBounds(vrm, bodyRig.targetRests);
       const skin = /^Body_00_SKIN/;
       for (const mesh of targetMeshes) {
         // GLTFLoader names the primitive after the glTF mesh, while its material names the skin.
@@ -414,10 +417,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (failed) return;
         const donor = gltf.userData.vrm;
         if (!donor) throw new Error('The donor model has no VRM data');
-        const {groups, materials, targetRests: rests} = transferDonor(donor, vrm);
+        const {groups, materials} = transferDonor(donor, vrm, bodyRig);
         outfitGroups = groups;
         borrowedMaterials = materials;
-        targetRests = rests;
         for (const material of borrowedMaterials) material.update?.(0);
       } finally {
         disposeDonor(gltf.scene, outfitGroups.values());
@@ -479,6 +481,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       VRMUtils.removeUnnecessaryVertices(gltf.scene);
       VRMUtils.combineSkeletons(gltf.scene);
+      bodyRig = captureBody(vrm);
       vrm.scene.traverse((object) => {
         object.frustumCulled = false;
         if (object.isMesh) targetMeshes.push(object);
@@ -506,15 +509,9 @@ document.addEventListener('DOMContentLoaded', () => {
       scene.add(vrm.scene);
       applyColors();
       vrm.scene.updateMatrixWorld(true);
-      bounds = {
-        headY: bones.head.getWorldPosition(headPosition).y,
-        hipsY: bones.hips.getWorldPosition(headPosition).y,
-        footY: Math.min(
-          bone('leftFoot').getWorldPosition(headPosition).y,
-          bone('rightFoot').getWorldPosition(headPosition).y,
-        ),
-      };
-      applyFraming();
+      bounds = bodyRig.bounds;
+      if (bodyDirty) applyBody();
+      else applyFraming();
       syncLoop();
       startDonor();
     } catch (error) {
@@ -565,7 +562,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function handlePointer(msg) {
     if (!loadedFrame || paused || document.hidden) return;
     const {phase, x, y} = msg;
-    const region = phase === 'down' ? hitTest(x, y, bones) : undefined;
+    const region = phase === 'down' ? hitTest(x, y, bones, hitRadii) : undefined;
     if (phase === 'down') {
       pointer = {x, y, startX: x, region};
     } else if (phase === 'move' && pointer) {
@@ -585,6 +582,11 @@ document.addEventListener('DOMContentLoaded', () => {
       case 'setFraming':
         framingMode = msg.mode;
         if (!playingMotion) applyFraming();
+        break;
+      case 'setBody':
+        body = {...DEFAULT_BODY};
+        for (const key of Object.keys(body)) body[key] = msg.body[key];
+        bodyDirty = true;
         break;
       case 'setMotionLevel':
         motionLevel = msg.level;
@@ -630,12 +632,37 @@ document.addEventListener('DOMContentLoaded', () => {
   function applyFraming(render = true) {
     if (!bounds) return;
     appliedFraming = framingMode;
-    const framing = frameAvatar(bounds, framingMode);
+    framedBodyRevision = bodyRevision;
+    const framing = frameAvatar(bodyRig.bounds, framingMode, shapedFraming);
     camera.position.y = framing.centerY;
     baseHalfHeight = framing.halfHeight;
     camera.top = baseHalfHeight;
     resize();
     if (render && renderer && loadedFrame) renderer.render(scene, camera);
+  }
+
+  function applyBody() {
+    bodyDirty = false;
+    const oldRestY = vrm.humanoid.normalizedRestPose.hips.position[1];
+    bounds = bodyRig.apply(body);
+    const restY = vrm.humanoid.normalizedRestPose.hips.position[1];
+    shapedFraming = Object.keys(body).some((key) => body[key] !== 100) ? bounds : undefined;
+    hitRadii = {head: HIT_RADII.head * bounds.headFactor, body: HIT_RADII.body * body.build / 100};
+    bodyRevision += 1;
+    for (const {prepared} of clipCache.values()) {
+      if (prepared) rebasePrepared(prepared, restY);
+    }
+    for (const {variants} of clipGuards.values()) {
+      for (const {cloneHips, prepared} of variants.values()) {
+        if (cloneHips) rebaseHips(cloneHips, prepared.baseValues, prepared.baseRestY, restY);
+      }
+    }
+    if (playingMotion) {
+      playingMotion.restY = restY;
+      playingMotion.sampleY *= restY / oldRestY;
+    } else {
+      applyFraming(false);
+    }
   }
 
   function resize() {
@@ -681,10 +708,19 @@ document.addEventListener('DOMContentLoaded', () => {
       proxy.name = 'VRMLookAtQuaternionProxy';
       model.scene.add(proxy);
     }
-    const clip = createVRMAnimationClip(animation, model);
+    const normalizedRest = model.humanoid.normalizedRestPose;
+    const restY = normalizedRest.hips.position[1];
+    const {baseRestY} = bodyRig;
+    let clip;
+    // Use the pristine retargeting height so slider order cannot affect cached samples.
+    try {
+      normalizedRest.hips.position[1] = baseRestY;
+      clip = createVRMAnimationClip(animation, model);
+    } finally {
+      normalizedRest.hips.position[1] = restY;
+    }
     const tracks = new Map(clip.tracks.map((track) => [track.name, track]));
     const rotations = [];
-    const normalizedRest = model.humanoid.normalizedRestPose;
     for (const name of animation.humanoidTracks.rotation.keys()) {
       const bone = model.humanoid.getNormalizedBoneNode(name);
       const track = bone && tracks.get(`${bone.name}.quaternion`);
@@ -704,7 +740,13 @@ document.addEventListener('DOMContentLoaded', () => {
       Object.assign(track, smoothRotations(track.times, track.values, {lag: rotationLag(id, name)}));
     }
     if (hipsY) Object.assign(hipsY, smoothScalar(hipsY.times, hipsY.values));
-    return {clip, rotations, hipsY, restY: normalizedRest.hips.position[1]};
+    return {clip, rotations, hipsY, baseRestY, baseValues: hipsY?.values.slice(), restY};
+  }
+
+  function rebasePrepared(prepared, restY) {
+    const {hipsY, baseValues, baseRestY} = prepared;
+    if (hipsY) rebaseHips(hipsY, baseValues, baseRestY, restY);
+    prepared.restY = restY;
   }
 
   function requiredHalfHeight(clip, prepared) {
@@ -713,6 +755,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const bone = (name) => vrm.humanoid.getNormalizedBoneNode(name);
     const hands = ['leftHand', 'rightHand'].map(bone).filter(Boolean);
     const sampleNodes = [bones.head, ...hands];
+    const fingertips = shapedFraming
+      ? ['leftMiddleDistal', 'rightMiddleDistal'].map(bone).filter(Boolean)
+      : [];
     const saved = new Map(rotations.map(({bone}) => [bone, bone.quaternion.clone()]));
     const sampleRotations = rotations.map(({bone}, index) => ({
       bone, sample: clip.tracks[index].createInterpolant(),
@@ -743,10 +788,15 @@ document.addEventListener('DOMContentLoaded', () => {
         sceneRoot.updateMatrixWorld(true);
         for (const node of sampleNodes) {
           point.setFromMatrixPosition(node.matrixWorld);
-          required = Math.max(required, point.y + 0.08 - camera.position.y);
+          const margin = HEAD_MARGIN * (node === bones.head ? bounds.headFactor ?? 1 : 1);
+          required = Math.max(required, point.y + margin - camera.position.y);
           if (appliedFraming === 'full' && node !== bones.head) {
             required = Math.max(required, (Math.abs(point.x) + 0.05) * inverseAspect);
           }
+        }
+        for (const node of fingertips) {
+          point.setFromMatrixPosition(node.matrixWorld);
+          required = Math.max(required, point.y + 0.05 - camera.position.y);
         }
       }
       return required;
@@ -765,13 +815,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const widthKey = Math.round(camera.right * 1000);
     let guard = clipGuards.get(appliedFraming);
     // Replace stale variants at clip start, after the previous action has stopped.
-    if (guard?.widthKey !== widthKey) {
+    if (guard?.widthKey !== widthKey || guard?.bodyRevision !== bodyRevision) {
       if (guard) {
         for (const [original, variant] of guard.variants) {
           if (variant.clip !== original) mixer.uncacheClip(variant.clip);
         }
       }
-      guard = {widthKey, variants: new Map()};
+      guard = {widthKey, bodyRevision, variants: new Map()};
       clipGuards.set(appliedFraming, guard);
     }
     const {variants} = guard;
@@ -802,7 +852,8 @@ document.addEventListener('DOMContentLoaded', () => {
       required = requiredHalfHeight(guarded, prepared);
       if (required <= maxHalfHeight) break;
     }
-    const variant = {clip: guarded, zoom: maxZoom};
+    const cloneHips = prepared.hipsY && guarded.tracks.find(({name}) => name === prepared.hipsY.name);
+    const variant = {clip: guarded, zoom: maxZoom, cloneHips, prepared};
     variants.set(clip, variant);
     if (required > maxHalfHeight) motionError(`Motion ${id} exceeds ${appliedFraming} framing at maximum zoom`);
     return variant;
@@ -820,8 +871,16 @@ document.addEventListener('DOMContentLoaded', () => {
     fadeOutMotion('cancelled');
     const selection = {id};
     pendingMotion = selection;
-    if (!clipCache.has(id)) clipCache.set(id, prepareClip(id, vrm));
-    clipCache.get(id).then((prepared) => {
+    if (!clipCache.has(id)) {
+      const entry = {};
+      entry.promise = prepareClip(id, vrm).then((prepared) => {
+        rebasePrepared(prepared, vrm.humanoid.normalizedRestPose.hips.position[1]);
+        entry.prepared = prepared;
+        return prepared;
+      });
+      clipCache.set(id, entry);
+    }
+    clipCache.get(id).promise.then((prepared) => {
       selection.prepared = prepared;
     }, (error) => {
       if (pendingMotion !== selection) return;
@@ -862,7 +921,7 @@ document.addEventListener('DOMContentLoaded', () => {
     action.stop();
     for (const {bone, rest} of rotations) bone.quaternion.copy(rest);
     if (hipsY) bones.hips.position.y = restY;
-    if (appliedFraming !== framingMode) applyFraming(false);
+    if (appliedFraming !== framingMode || framedBodyRevision !== bodyRevision) applyFraming(false);
     else if (camera.top !== baseHalfHeight) setCameraHalfHeight(baseHalfHeight);
     if (!pendingMotion || pendingMotion.id !== id) scheduler.finished(id);
     sendMotion(state, id);
@@ -958,6 +1017,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function pose(dt, reducedMotion) {
+    if (bodyDirty) applyBody();
     elapsed += dt;
     interact(classifier.tick());
     if (reaction && elapsed >= reaction.until) reaction = undefined;
@@ -1016,7 +1076,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function frame(time) {
     const reducedMotion = hostReducedMotion || motionPreference.matches;
-    const active = playingMotion || pendingMotion || reaction || petting || pointer || !bodySettled;
+    const active = bodyDirty || playingMotion || pendingMotion || reaction || petting || pointer || !bodySettled;
     const dt = pacer.tick(time, active && !reducedMotion ? 60 : 30);
     if (dt !== null) {
       try {
