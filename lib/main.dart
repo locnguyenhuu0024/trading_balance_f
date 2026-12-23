@@ -19,6 +19,7 @@ import 'core/timezone/app_time_zone.dart';
 import 'core/typography/app_text_scale.dart';
 import 'core/widgets/app_page_transition.dart';
 import 'core/widgets/app_startup.dart';
+import 'features/fractal_tracker/presentation/providers/fractal_provider.dart';
 import 'features/avatar/avatar_licenses.dart';
 import 'features/avatar/domain/avatar_body.dart';
 import 'features/avatar/domain/avatar_colors.dart';
@@ -45,6 +46,7 @@ class AppStartupData {
     this.avatarColors = const {},
     this.avatarOutfits = const {},
     this.avatarBodies = const {},
+    this.fractalCoins = const {},
     this.avatarFraming = AvatarFraming.full,
     this.avatarMotionLevel = AvatarMotionLevel.moderate,
     this.avatarScalePercent = AvatarScale.defaultPercent,
@@ -63,6 +65,7 @@ class AppStartupData {
   final Map<String, AvatarColors> avatarColors;
   final Map<String, List<String>> avatarOutfits;
   final Map<String, AvatarBody> avatarBodies;
+  final Map<String, String> fractalCoins;
   final AvatarFraming avatarFraming;
   final AvatarMotionLevel avatarMotionLevel;
   final int avatarScalePercent;
@@ -168,6 +171,13 @@ Future<AppStartupData> initializeAppStartup({
     debugPrint('Avatar framing restoration failed; using the default.');
   }
 
+  var fractalCoins = const <String, String>{};
+  try {
+    fractalCoins = decodeFractalCoins(await helper.getFractalCoinsJson());
+  } catch (_) {
+    debugPrint('BMAG coin restoration failed; using the default.');
+  }
+
   var avatarMotionLevel = AvatarMotionLevel.moderate;
   try {
     avatarMotionLevel = AvatarMotionLevel.fromWire(
@@ -209,6 +219,7 @@ Future<AppStartupData> initializeAppStartup({
     avatarColors: avatarColors,
     avatarOutfits: avatarOutfits,
     avatarBodies: avatarBodies,
+    fractalCoins: fractalCoins,
     avatarFraming: avatarFraming,
     avatarMotionLevel: avatarMotionLevel,
     avatarScalePercent: avatarScalePercent,
@@ -249,6 +260,7 @@ Widget buildInitializedApp(AppStartupData startup, {Widget? home}) {
       avatarColorsProvider.overrideWith((ref) => startup.avatarColors),
       avatarOutfitsProvider.overrideWith((ref) => startup.avatarOutfits),
       avatarBodiesProvider.overrideWith((ref) => startup.avatarBodies),
+      fractalCoinsProvider.overrideWith((ref) => startup.fractalCoins),
       avatarFramingProvider.overrideWith((ref) => startup.avatarFraming),
       avatarMotionLevelProvider.overrideWith(
         (ref) => startup.avatarMotionLevel,
@@ -628,6 +640,17 @@ class WebStorageHelper extends SecureStorageHelper {
   Future<void> saveAvatarColorsJson(String json) async {
     if (!await _prefs.setString('AVATAR_COLORS', json)) {
       throw StateError('Unable to save avatar colours on the web.');
+    }
+  }
+
+  @override
+  Future<String?> getFractalCoinsJson() async =>
+      _prefs.getString('FRACTAL_COINS');
+
+  @override
+  Future<void> saveFractalCoinsJson(String json) async {
+    if (!await _prefs.setString('FRACTAL_COINS', json)) {
+      throw StateError('Unable to save the BMAG coin on the web.');
     }
   }
 

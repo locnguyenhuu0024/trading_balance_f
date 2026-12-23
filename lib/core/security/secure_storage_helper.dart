@@ -180,6 +180,7 @@ class SecureStorageHelper {
   static const String _avatarModelId = 'AVATAR_MODEL_ID';
   static const String _avatarColors = 'AVATAR_COLORS';
   static const String _avatarBodies = 'AVATAR_BODIES';
+  static const String _fractalCoins = 'FRACTAL_COINS';
   static const String _avatarOutfits = 'AVATAR_OUTFITS';
   static const String _avatarFraming = 'AVATAR_FRAMING';
   static const String _avatarMotion = 'AVATAR_MOTION';
@@ -383,6 +384,11 @@ class SecureStorageHelper {
       throw StateError('Unable to save avatar bodies.');
     }
   }
+
+  Future<String?> getFractalCoinsJson() => _storage.read(key: _fractalCoins);
+
+  Future<void> saveFractalCoinsJson(String json) =>
+      _storage.write(key: _fractalCoins, value: json);
 
   Future<String?> getAvatarOutfitsJson() => _storage.read(key: _avatarOutfits);
 

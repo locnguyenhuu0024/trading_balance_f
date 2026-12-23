@@ -208,7 +208,7 @@ class _FractalScreenState extends ConsumerState<FractalScreen> {
       builder: (_) => CoinSelectorDialog(currentCoin: currentCoin),
     );
     if (coin == null || !mounted) return;
-    ref.read(selectedCoinProvider.notifier).state = coin;
+    await selectFractalCoin(ref, coin);
   }
 }
 
