@@ -105,6 +105,9 @@ void main() {
       'donut-chan',
     );
     expect(find.text('Phụ kiện'), findsOneWidget);
+    expect(find.widgetWithText(Tab, 'Màu sắc'), findsOneWidget);
+    expect(find.widgetWithText(Tab, 'Cơ thể'), findsOneWidget);
+    expect(find.widgetWithText(Tab, 'Phối đồ'), findsNothing);
     expect(container.read(avatarModelIdProvider), 'pixiv-sample');
     expect(storage.savedId, isNull);
   });

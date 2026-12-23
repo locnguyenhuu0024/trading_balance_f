@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trading_balance_f/core/security/secure_storage_helper.dart';
+import 'package:trading_balance_f/features/avatar/domain/avatar_body.dart';
 import 'package:trading_balance_f/features/avatar/domain/avatar_colors.dart';
 import 'package:trading_balance_f/features/avatar/domain/avatar_display.dart';
 import 'package:trading_balance_f/features/avatar/domain/avatar_mood.dart';
@@ -69,11 +70,14 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets('GREEN-162 disables try under reduced motion without tabs', (
+  testWidgets('GREEN-162 disables try under reduced motion on Donut-Chan', (
     tester,
   ) async {
     final fixture = await _open(tester, modelId: _donut, reducedMotion: true);
-    expect(find.byType(TabBar), findsNothing);
+    expect(find.byType(TabBar), findsOneWidget);
+    expect(find.widgetWithText(Tab, 'Màu sắc'), findsOneWidget);
+    expect(find.widgetWithText(Tab, 'Cơ thể'), findsOneWidget);
+    expect(find.widgetWithText(Tab, 'Phối đồ'), findsNothing);
     expect(tester.widget<FilledButton>(_tryMotion).onPressed, isNull);
     expect(
       tester.getBottomLeft(_tryMotion).dy,
@@ -103,9 +107,14 @@ void main() {
     expect(fixture.renderer.framings, [AvatarFraming.full, AvatarFraming.half]);
   });
 
-  testWidgets('RED-156 Donut-Chan customization has no tabs', (tester) async {
+  testWidgets('GREEN-169 Donut-Chan has only colour and body tabs', (
+    tester,
+  ) async {
     await _open(tester, modelId: _donut);
-    expect(find.byType(TabBar), findsNothing);
+    expect(find.byType(TabBar), findsOneWidget);
+    expect(find.widgetWithText(Tab, 'Màu sắc'), findsOneWidget);
+    expect(find.widgetWithText(Tab, 'Cơ thể'), findsOneWidget);
+    expect(find.widgetWithText(Tab, 'Phối đồ'), findsNothing);
     expect(find.byType(HueRingPicker), findsOneWidget);
   });
 
@@ -298,55 +307,57 @@ void main() {
     );
   });
 
-  testWidgets('GREEN-154 Donut-Chan shows ordered parts and original swatches', (
-    tester,
-  ) async {
-    final semantics = tester.ensureSemantics();
-    await _open(tester, modelId: _donut, donutColors: AvatarColors.empty);
+  testWidgets(
+    'GREEN-154 Donut-Chan shows ordered parts and original swatches',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      await _open(tester, modelId: _donut, donutColors: AvatarColors.empty);
 
-    final chips = tester.widgetList<ChoiceChip>(find.byType(ChoiceChip));
-    expect(
-      chips.map((chip) => ((chip.label as ExcludeSemantics).child! as Text).data),
-      [
-        'Tóc',
-        'Mắt',
-        'Váy',
-        'Nơ & huy hiệu',
-        'Tất',
-        'Giày',
-        'Miếng dán',
-        'Phụ kiện',
-      ],
-    );
-    expect(
-      chips.map((chip) {
-        final swatch = chip.avatar! as DecoratedBox;
-        return (swatch.decoration as BoxDecoration).color;
-      }),
-      const [
-        Color(0xffc4b68b),
-        Color(0xff415130),
-        Color(0xfff7bdc0),
-        Color(0xfff8a5b0),
-        Color(0xfff5b4bd),
-        Color(0xfff0bec4),
-        Color(0xffd6cac6),
-        Color(0xffe5d9b6),
-      ],
-    );
-    expect(
-      tester.getSemantics(find.bySemanticsLabel('Màu Váy')).value,
-      'Mặc định',
-    );
+      final chips = tester.widgetList<ChoiceChip>(find.byType(ChoiceChip));
+      expect(
+        chips.map(
+          (chip) => ((chip.label as ExcludeSemantics).child! as Text).data,
+        ),
+        [
+          'Tóc',
+          'Mắt',
+          'Váy',
+          'Nơ & huy hiệu',
+          'Tất',
+          'Giày',
+          'Miếng dán',
+          'Phụ kiện',
+        ],
+      );
+      expect(
+        chips.map((chip) {
+          final swatch = chip.avatar! as DecoratedBox;
+          return (swatch.decoration as BoxDecoration).color;
+        }),
+        const [
+          Color(0xffc4b68b),
+          Color(0xff415130),
+          Color(0xfff7bdc0),
+          Color(0xfff8a5b0),
+          Color(0xfff5b4bd),
+          Color(0xfff0bec4),
+          Color(0xffd6cac6),
+          Color(0xffe5d9b6),
+        ],
+      );
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('Màu Váy')).value,
+        'Mặc định',
+      );
 
-    await tester.tap(find.text('Váy'));
-    await tester.pump();
-    expect(
-      tester.widget<HueRingPicker>(find.byType(HueRingPicker)).pickerColor,
-      const Color(0xfff7bdc0),
-    );
-    semantics.dispose();
-  });
+      await _tapText(tester, 'Váy');
+      expect(
+        tester.widget<HueRingPicker>(find.byType(HueRingPicker)).pickerColor,
+        const Color(0xfff7bdc0),
+      );
+      semantics.dispose();
+    },
+  );
 
   testWidgets('RED-152 Pixiv part chips exclude accessories', (tester) async {
     await _open(tester);
@@ -450,6 +461,215 @@ void main() {
     expect(fixture.container.read(avatarColorsProvider), expected);
   });
 
+  testWidgets(
+    'GREEN-169 body preview is throttled and reset affects only body',
+    (tester) async {
+      final fixture = await _open(
+        tester,
+        outfits: const {
+          _pixiv: [_dress],
+        },
+      );
+      fixture.container.read(avatarFramingProvider.notifier).state =
+          AvatarFraming.half;
+      await tester.pump();
+      await _tapText(tester, 'Cơ thể');
+      expect(fixture.renderer.framings.last, AvatarFraming.full);
+
+      final bodySlider = find.byKey(const ValueKey(AvatarBodyPart.build));
+      void buildAt(double percent) =>
+          tester.widget<Slider>(bodySlider).onChanged!(percent);
+
+      expect(
+        tester.widget<Slider>(bodySlider).allowedInteraction,
+        SliderInteraction.slideOnly,
+      );
+      buildAt(101);
+      await tester.pump(const Duration(milliseconds: 50));
+      buildAt(110);
+      await tester.pump(const Duration(milliseconds: 49));
+      expect(fixture.renderer.bodies, [AvatarBody.defaults]);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(fixture.renderer.bodies, [
+        AvatarBody.defaults,
+        AvatarBody.defaults.withPart(AvatarBodyPart.build, 110),
+      ]);
+
+      await _tapText(tester, 'Khôi phục dáng gốc');
+      await tester.tap(find.widgetWithText(TextButton, 'Khôi phục dáng gốc'));
+      await tester.pumpAndSettle();
+      expect(fixture.renderer.bodies.last.toJson(), {
+        for (final part in AvatarBodyPart.values) part.name: 100,
+      });
+      expect(fixture.renderer.colors, [_savedHair]);
+      expect(fixture.renderer.outfits, [
+        [_dress],
+      ]);
+      await _tapText(tester, 'Màu sắc');
+      expect(fixture.renderer.framings.last, AvatarFraming.half);
+    },
+  );
+
+  testWidgets('GREEN-169 body-only edits trigger the discard dialog', (
+    tester,
+  ) async {
+    await _open(tester);
+    await _tapText(tester, 'Cơ thể');
+    await _tapText(tester, 'Thon');
+    expect(
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Thon'))
+          .selected,
+      isTrue,
+    );
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('Bỏ thay đổi?'), findsOneWidget);
+  });
+
+  testWidgets('169-R01 colour scroll reveals the full hue ring', (
+    tester,
+  ) async {
+    _setViewport(tester, const Size(390, 800));
+    await _open(tester);
+    final preview = find.byKey(avatarFakeKey);
+    final before = tester.getTopLeft(preview);
+    final picker = find.byType(HueRingPicker);
+    final viewport = find.ancestor(
+      of: picker,
+      matching: find.byType(Scrollable),
+    );
+
+    await tester.ensureVisible(picker);
+    await tester.pumpAndSettle();
+
+    final pickerRect = tester.getRect(picker);
+    final viewportRect = tester.getRect(viewport);
+    expect(pickerRect.top, greaterThanOrEqualTo(viewportRect.top));
+    expect(pickerRect.bottom, lessThanOrEqualTo(viewportRect.bottom));
+    expect(tester.getTopLeft(preview).dy, lessThan(before.dy));
+  });
+
+  for (final scrollColoursFirst in [false, true]) {
+    testWidgets('169-R01 body scroll pins the preview (colour scrolled: '
+        '$scrollColoursFirst)', (tester) async {
+      _setViewport(tester, const Size(390, 800));
+      await _open(tester);
+      final preview = find.byKey(avatarFakeKey);
+      final initialPosition = tester.getTopLeft(preview);
+
+      if (scrollColoursFirst) {
+        await tester.drag(_tryMotion, const Offset(0, -150));
+        await tester.pumpAndSettle();
+        expect(tester.getTopLeft(preview).dy, lessThan(initialPosition.dy));
+      }
+
+      await tester.tap(find.widgetWithText(Tab, 'Cơ thể'));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(preview), initialPosition);
+
+      final reset = find.text('Khôi phục dáng gốc');
+      final resetTop = tester.getTopLeft(reset).dy;
+      await tester.ensureVisible(reset);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(reset).dy, lessThan(resetTop));
+      expect(tester.getTopLeft(preview), initialPosition);
+    });
+  }
+
+  testWidgets('169-R01 tab switches keep one mounted renderer', (tester) async {
+    _setViewport(tester, const Size(390, 800));
+    var creations = 0;
+    final fixture = await _open(tester, onCreateRenderer: () => creations++);
+    final preview = find.byKey(avatarFakeKey);
+    final initialElement = tester.element(preview);
+
+    for (final tab in ['Phối đồ', 'Cơ thể', 'Màu sắc']) {
+      await _tapText(tester, tab);
+      expect(tester.element(preview), same(initialElement));
+      expect(creations, 1);
+      expect(fixture.renderer.disposed, isFalse);
+    }
+  });
+
+  testWidgets('GREEN-169 body controls fit at 320 dp and 2x text', (
+    tester,
+  ) async {
+    _setViewport(tester, const Size(320, 640));
+    await _open(tester, modelId: _donut, textScale: 2);
+    await _tapText(tester, 'Cơ thể');
+    final preview = find.byKey(avatarFakeKey);
+    final before = tester.getTopLeft(preview);
+    await tester.ensureVisible(find.byKey(const ValueKey(AvatarBodyPart.head)));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(preview), before);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final failure in [null, 'outfits', 'colors', 'body']) {
+    testWidgets('GREEN-169 saves all stores and handles failure at $failure', (
+      tester,
+    ) async {
+      final fixture = await _open(
+        tester,
+        failOutfits: failure == 'outfits',
+        failBody: failure == 'body',
+      );
+      await _changeColor(tester, _red);
+      await _tapText(tester, 'Phối đồ');
+      await _tapText(tester, 'Váy Donut-Chan');
+      await _tapText(tester, 'Cơ thể');
+      await _tapText(tester, 'Thon');
+      final body = avatarBodyPresets['Thon']!;
+      final expectedColor = _savedHair.withPart(AvatarPart.hair, _red);
+
+      await tester.tap(find.text('Lưu'));
+      await tester.pump();
+      if (failure != 'outfits') {
+        expect(fixture.container.read(avatarBodiesProvider)[_pixiv], body);
+        expect(
+          tester
+              .widget<Slider>(find.byKey(const ValueKey(AvatarBodyPart.build)))
+              .onChanged,
+          isNull,
+        );
+        if (failure == 'colors') {
+          fixture.storage.pending.completeError(StateError('write failed'));
+        } else {
+          fixture.storage.pending.complete();
+        }
+      }
+      await tester.pumpAndSettle();
+
+      expect(fixture.storage.writes, switch (failure) {
+        'outfits' => ['outfits'],
+        'colors' => ['outfits', 'colors', 'outfits'],
+        'body' => ['outfits', 'colors', 'body', 'colors', 'outfits'],
+        _ => ['outfits', 'colors', 'body'],
+      });
+      expect(
+        fixture.container.read(avatarBodiesProvider)[_pixiv],
+        failure == null ? body : null,
+      );
+      expect(
+        fixture.container.read(avatarColorsProvider)[_pixiv],
+        failure == null ? expectedColor : _savedHair,
+      );
+      expect(
+        fixture.container.read(avatarOutfitsProvider)[_pixiv],
+        failure == null ? [_dress] : null,
+      );
+      expect(fixture.container.read(avatarColorsProvider)[_donut], _otherModel);
+      if (failure == null) {
+        expect(decodeAvatarBodies(fixture.storage.bodyJson), {_pixiv: body});
+        expect(find.text('Open'), findsOneWidget);
+      } else {
+        expect(find.byType(SnackBar), findsOneWidget);
+        expect(find.byType(SettingsAvatarCustomizePage), findsOneWidget);
+      }
+    });
+  }
+
   testWidgets('GREEN-152 confirmed reset clears preview and saves defaults', (
     tester,
   ) async {
@@ -473,6 +693,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(fixture.container.read(avatarColorsProvider), {_donut: _otherModel});
   });
+}
+
+void _setViewport(WidgetTester tester, Size size) {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
 }
 
 Future<void> _tapText(WidgetTester tester, String text) async {
@@ -500,9 +727,12 @@ _open(
   Map<String, List<String>> outfits = const {},
   bool failOutfits = false,
   bool reducedMotion = false,
+  bool failBody = false,
+  double textScale = 1,
   AvatarMotionLevel motionLevel = AvatarMotionLevel.moderate,
+  VoidCallback? onCreateRenderer,
 }) async {
-  final storage = _Storage(failOutfits: failOutfits);
+  final storage = _Storage(failOutfits: failOutfits, failBody: failBody);
   final renderer = FakeAvatarRenderer();
   addTearDown(storage.dispose);
   await tester.pumpWidget(
@@ -517,13 +747,17 @@ _open(
             _donut: donutColors ?? _otherModel,
           },
         ),
-        avatarRendererFactoryProvider.overrideWithValue((_) => renderer),
+        avatarRendererFactoryProvider.overrideWithValue((_) {
+          onCreateRenderer?.call();
+          return renderer;
+        }),
       ],
       child: MaterialApp(
         builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(disableAnimations: reducedMotion),
+          data: MediaQuery.of(context).copyWith(
+            disableAnimations: reducedMotion,
+            textScaler: TextScaler.linear(textScale),
+          ),
           child: child!,
         ),
         home: Scaffold(
@@ -550,13 +784,23 @@ _open(
 }
 
 class _Storage extends SecureStorageHelper {
-  _Storage({required this.failOutfits}) : super(const FlutterSecureStorage());
+  _Storage({required this.failOutfits, required this.failBody})
+    : super(const FlutterSecureStorage());
 
   final bool failOutfits;
+  final bool failBody;
   final pending = Completer<void>();
   final writes = <String>[];
   String? writtenJson;
   String? outfitJson;
+  String? bodyJson;
+
+  @override
+  Future<void> saveAvatarBodiesJson(String json) async {
+    writes.add('body');
+    if (failBody) throw StateError('write failed');
+    bodyJson = json;
+  }
 
   @override
   Future<void> saveAvatarOutfitsJson(String json) async {

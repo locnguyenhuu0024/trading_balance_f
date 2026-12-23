@@ -10,6 +10,7 @@ import 'package:trading_balance_f/core/exchange/exchange_scope.dart';
 import 'package:trading_balance_f/core/timezone/app_time_zone.dart';
 import 'package:trading_balance_f/core/typography/app_text_scale.dart';
 import 'package:trading_balance_f/core/widgets/app_startup.dart';
+import 'package:trading_balance_f/features/avatar/domain/avatar_body.dart';
 import 'package:trading_balance_f/features/avatar/domain/avatar_colors.dart';
 import 'package:trading_balance_f/features/avatar/domain/avatar_display.dart';
 import 'package:trading_balance_f/features/avatar/domain/avatar_model.dart';
@@ -34,6 +35,8 @@ class _StartupStorage extends SecureStorageHelper {
     this.avatarColorsJson,
     this.failAvatarColorsRead = false,
     this.failAvatarOutfitsRead = false,
+    this.avatarOutfitsJson,
+    this.failAvatarBodiesRead = false,
     this.failAvatarFramingRead = false,
     this.failAvatarMotionRead = false,
     this.failAvatarScaleRead = false,
@@ -50,6 +53,8 @@ class _StartupStorage extends SecureStorageHelper {
   final String? avatarColorsJson;
   final bool failAvatarColorsRead;
   final bool failAvatarOutfitsRead;
+  final String? avatarOutfitsJson;
+  final bool failAvatarBodiesRead;
   final bool failAvatarFramingRead;
   final bool failAvatarMotionRead;
   final bool failAvatarScaleRead;
@@ -73,9 +78,15 @@ class _StartupStorage extends SecureStorageHelper {
   }
 
   @override
+  Future<String?> getAvatarBodiesJson() async {
+    if (failAvatarBodiesRead) throw StateError('unreadable avatar body');
+    return null;
+  }
+
+  @override
   Future<String?> getAvatarOutfitsJson() async {
     if (failAvatarOutfitsRead) throw StateError('unreadable avatar outfits');
-    return null;
+    return avatarOutfitsJson;
   }
 
   @override
@@ -263,29 +274,41 @@ void main() {
     );
   }
 
-  test(
-    'RED-156 outfit read failure leaves model and colour restoration intact',
-    () async {
-      final storage = _StartupStorage(
-        failAvatarOutfitsRead: true,
-        avatarModelId: 'donut-chan',
-        avatarColorsJson: '{"donut-chan":{"dress":"#aa3322"}}',
-      );
-      addTearDown(storage.dispose);
-      final startup = await app.initializeAppStartup(
-        isWeb: false,
-        createNativeStorage: () => storage,
-        initializeTimeZone: () {},
-        retireLegacyBackgroundService: () async {},
-      );
-      expect(startup.avatarOutfits, isEmpty);
-      expect(startup.avatarModelId, 'donut-chan');
-      expect(
-        startup.avatarColors['donut-chan']?[AvatarPart.dress],
-        const Color(0xffaa3322),
-      );
-    },
-  );
+  for (final failBody in [false, true]) {
+    test(
+      'Avatar read failure (body: $failBody) leaves model and colour intact',
+      () async {
+        final storage = _StartupStorage(
+          failAvatarBodiesRead: failBody,
+          failAvatarOutfitsRead: !failBody,
+          avatarOutfitsJson: '{"pixiv-sample":["donut-chan:outfit"]}',
+          avatarModelId: 'donut-chan',
+          avatarColorsJson: '{"donut-chan":{"dress":"#aa3322"}}',
+        );
+        addTearDown(storage.dispose);
+        final startup = await app.initializeAppStartup(
+          isWeb: false,
+          createNativeStorage: () => storage,
+          initializeTimeZone: () {},
+          retireLegacyBackgroundService: () async {},
+        );
+        expect(
+          startup.avatarOutfits,
+          failBody
+              ? {
+                  'pixiv-sample': ['donut-chan:outfit'],
+                }
+              : isEmpty,
+        );
+        expect(startup.avatarBodies, isEmpty);
+        expect(startup.avatarModelId, 'donut-chan');
+        expect(
+          startup.avatarColors['donut-chan']?[AvatarPart.dress],
+          const Color(0xffaa3322),
+        );
+      },
+    );
+  }
 
   for (final isWeb in [false, true]) {
     testWidgets(
@@ -313,8 +336,13 @@ void main() {
           '{"pixiv-sample":{"hair":"#112233","dress":"#552299","plasters":"#123456"}}',
         );
 
+        final body = AvatarBody.defaults.withPart(AvatarBodyPart.head, 112);
+        final bodyJson = encodeAvatarBodies({'pixiv-sample': body});
+        await first.secureStorage.saveAvatarBodiesJson(bodyJson);
+
         final restored = await start();
         addTearDown(restored.secureStorage.dispose);
+        expect(restored.avatarBodies, {'pixiv-sample': body});
         expect(restored.avatarOutfits, {
           'pixiv-sample': ['donut-chan:outfit', 'donut-chan:shoes'],
         });
@@ -326,12 +354,17 @@ void main() {
           app.buildInitializedApp(
             restored,
             home: Consumer(
-              builder: (_, ref, _) =>
+              builder: (_, ref, _) => Column(
+                children: [
                   Text(encodeAvatarOutfits(ref.watch(avatarOutfitsProvider))),
+                  Text(encodeAvatarBodies(ref.watch(avatarBodiesProvider))),
+                ],
+              ),
             ),
           ),
         );
         expect(find.text(json), findsOneWidget);
+        expect(find.text(bodyJson), findsOneWidget);
       },
     );
   }

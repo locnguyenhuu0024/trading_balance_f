@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../domain/avatar_body.dart';
 import '../domain/avatar_colors.dart';
 import '../domain/avatar_display.dart';
 import '../domain/avatar_model.dart';
@@ -16,6 +17,7 @@ class FloatingAvatar extends StatefulWidget {
     required this.mood,
     this.colors = AvatarColors.empty,
     this.outfit = const [],
+    this.body = AvatarBody.defaults,
     this.framing = AvatarFraming.full,
     this.motionLevel = AvatarMotionLevel.moderate,
     this.scalePercent = AvatarScale.defaultPercent,
@@ -25,6 +27,7 @@ class FloatingAvatar extends StatefulWidget {
   final AvatarMood mood;
   final AvatarColors colors;
   final List<String> outfit;
+  final AvatarBody body;
   final AvatarFraming framing;
   final AvatarMotionLevel motionLevel;
   final int scalePercent;
@@ -95,6 +98,7 @@ class _FloatingAvatarState extends State<FloatingAvatar> {
                 mood: widget.mood,
                 colors: widget.colors,
                 outfit: widget.outfit,
+                body: widget.body,
                 framing: widget.framing,
                 motionLevel: widget.motionLevel,
                 semanticsLabel: 'Nhân vật 3D',

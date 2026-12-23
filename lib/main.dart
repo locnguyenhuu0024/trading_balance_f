@@ -20,6 +20,7 @@ import 'core/typography/app_text_scale.dart';
 import 'core/widgets/app_page_transition.dart';
 import 'core/widgets/app_startup.dart';
 import 'features/avatar/avatar_licenses.dart';
+import 'features/avatar/domain/avatar_body.dart';
 import 'features/avatar/domain/avatar_colors.dart';
 import 'features/avatar/domain/avatar_display.dart';
 import 'features/avatar/domain/avatar_model.dart';
@@ -43,6 +44,7 @@ class AppStartupData {
     this.avatarModelId = defaultAvatarModelId,
     this.avatarColors = const {},
     this.avatarOutfits = const {},
+    this.avatarBodies = const {},
     this.avatarFraming = AvatarFraming.full,
     this.avatarMotionLevel = AvatarMotionLevel.moderate,
     this.avatarScalePercent = AvatarScale.defaultPercent,
@@ -60,6 +62,7 @@ class AppStartupData {
   final String avatarModelId;
   final Map<String, AvatarColors> avatarColors;
   final Map<String, List<String>> avatarOutfits;
+  final Map<String, AvatarBody> avatarBodies;
   final AvatarFraming avatarFraming;
   final AvatarMotionLevel avatarMotionLevel;
   final int avatarScalePercent;
@@ -151,6 +154,13 @@ Future<AppStartupData> initializeAppStartup({
     debugPrint('Avatar colour restoration failed; using defaults.');
   }
 
+  var avatarBodies = const <String, AvatarBody>{};
+  try {
+    avatarBodies = decodeAvatarBodies(await helper.getAvatarBodiesJson());
+  } catch (_) {
+    debugPrint('Avatar body restoration failed; using defaults.');
+  }
+
   var avatarFraming = AvatarFraming.full;
   try {
     avatarFraming = AvatarFraming.fromWire(await helper.getAvatarFraming());
@@ -198,6 +208,7 @@ Future<AppStartupData> initializeAppStartup({
     avatarModelId: avatarModelId,
     avatarColors: avatarColors,
     avatarOutfits: avatarOutfits,
+    avatarBodies: avatarBodies,
     avatarFraming: avatarFraming,
     avatarMotionLevel: avatarMotionLevel,
     avatarScalePercent: avatarScalePercent,
@@ -237,6 +248,7 @@ Widget buildInitializedApp(AppStartupData startup, {Widget? home}) {
       avatarEnabledProvider.overrideWith((ref) => startup.avatarEnabled),
       avatarColorsProvider.overrideWith((ref) => startup.avatarColors),
       avatarOutfitsProvider.overrideWith((ref) => startup.avatarOutfits),
+      avatarBodiesProvider.overrideWith((ref) => startup.avatarBodies),
       avatarFramingProvider.overrideWith((ref) => startup.avatarFraming),
       avatarMotionLevelProvider.overrideWith(
         (ref) => startup.avatarMotionLevel,
@@ -616,6 +628,17 @@ class WebStorageHelper extends SecureStorageHelper {
   Future<void> saveAvatarColorsJson(String json) async {
     if (!await _prefs.setString('AVATAR_COLORS', json)) {
       throw StateError('Unable to save avatar colours on the web.');
+    }
+  }
+
+  @override
+  Future<String?> getAvatarBodiesJson() async =>
+      _prefs.getString('AVATAR_BODIES');
+
+  @override
+  Future<void> saveAvatarBodiesJson(String json) async {
+    if (!await _prefs.setString('AVATAR_BODIES', json)) {
+      throw StateError('Unable to save avatar bodies on the web.');
     }
   }
 

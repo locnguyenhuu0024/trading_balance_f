@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trading_balance_f/core/currency/currency_display_mode.dart';
 import 'package:trading_balance_f/core/network/okx_websocket_service.dart';
+import 'package:trading_balance_f/features/avatar/domain/avatar_body.dart';
 import 'package:trading_balance_f/features/avatar/domain/avatar_colors.dart';
 import 'package:trading_balance_f/features/avatar/domain/avatar_display.dart';
 import 'package:trading_balance_f/features/avatar/domain/avatar_model.dart';
@@ -151,6 +152,31 @@ void main() {
     colors.state = const {};
     await tester.pump();
     expect(renderer.colors, [hair, changed, AvatarColors.empty]);
+  });
+
+  testWidgets('GREEN-169 home receives the saved body for its model', (
+    tester,
+  ) async {
+    final renderer = FakeAvatarRenderer();
+    final saved = AvatarBody.defaults.withPart(AvatarBodyPart.shoulders, 112);
+    final container = await _mountPortfolio(
+      tester,
+      load: () async => _sixPercent,
+      factory: (_) => renderer,
+      bodies: {'pixiv-sample': saved, 'donut-chan': AvatarBody.defaults},
+    );
+    expect(renderer.bodies, [saved]);
+
+    container.read(avatarBodiesProvider.notifier).state = {
+      'pixiv-sample': saved,
+      'donut-chan': saved,
+    };
+    await tester.pump();
+    expect(renderer.bodies, [saved]);
+
+    container.read(avatarBodiesProvider.notifier).state = const {};
+    await tester.pump();
+    expect(renderer.bodies, [saved, AvatarBody.defaults]);
   });
 
   testWidgets('GREEN-150 switching models replaces the loading renderer', (
@@ -339,6 +365,7 @@ Future<ProviderContainer> _mountPortfolio(
   bool hidden = false,
   AvatarMotionLevel motionLevel = AvatarMotionLevel.moderate,
   Map<String, AvatarColors> colors = const {},
+  Map<String, AvatarBody> bodies = const {},
   Map<String, List<String>> outfits = const {},
 }) async {
   tester.view.physicalSize = const Size(800, 1200);
@@ -360,6 +387,7 @@ Future<ProviderContainer> _mountPortfolio(
         hideBalanceProvider.overrideWith((ref) => hidden),
         avatarEnabledProvider.overrideWith((ref) => enabled),
         avatarColorsProvider.overrideWith((ref) => colors),
+        avatarBodiesProvider.overrideWith((ref) => bodies),
         avatarMotionLevelProvider.overrideWith((ref) => motionLevel),
         avatarOutfitsProvider.overrideWith((ref) => outfits),
         avatarRendererFactoryProvider.overrideWithValue(factory),

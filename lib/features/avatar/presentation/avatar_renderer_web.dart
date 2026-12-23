@@ -5,6 +5,7 @@ import 'dart:ui_web' as ui_web;
 import 'package:flutter/widgets.dart';
 import 'package:web/web.dart' as web;
 
+import '../domain/avatar_body.dart';
 import '../domain/avatar_colors.dart';
 import '../domain/avatar_display.dart';
 import '../domain/avatar_model.dart';
@@ -40,6 +41,7 @@ class _WebAvatarRenderer implements AvatarRenderer {
   final _events = StreamController<AvatarEvent>();
   late final StreamSubscription<web.MessageEvent> _messages;
   AvatarMood _mood = AvatarMood.neutral;
+  AvatarBody _body = AvatarBody.defaults;
   AvatarColors _colors = AvatarColors.empty;
   List<String> _outfit = const [];
   AvatarFraming _framing = AvatarFraming.full;
@@ -73,6 +75,7 @@ class _WebAvatarRenderer implements AvatarRenderer {
       setMood(_mood);
       setColors(_colors);
       setOutfit(_outfit);
+      setBody(_body);
       setFraming(_framing);
       setMotionLevel(_motionLevel);
       if (_paused) setPaused(true);
@@ -112,6 +115,12 @@ class _WebAvatarRenderer implements AvatarRenderer {
   void setColors(AvatarColors colors) {
     _colors = colors;
     _send({'type': 'setColors', 'colors': colors.toJson()});
+  }
+
+  @override
+  void setBody(AvatarBody body) {
+    _body = body;
+    _send({'type': 'setBody', 'body': body.toJson()});
   }
 
   @override

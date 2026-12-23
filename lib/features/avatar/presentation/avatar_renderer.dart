@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../domain/avatar_body.dart';
 import '../domain/avatar_colors.dart';
 import '../domain/avatar_display.dart';
 import '../domain/avatar_model.dart';
@@ -40,6 +41,7 @@ abstract class AvatarRenderer {
   Widget buildView();
   void setMood(AvatarMood mood);
   void setColors(AvatarColors colors);
+  void setBody(AvatarBody body);
   void setOutfit(List<String> itemIds);
   void setFraming(AvatarFraming framing);
   void setMotionLevel(AvatarMotionLevel level);

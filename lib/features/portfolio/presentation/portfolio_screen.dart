@@ -22,6 +22,7 @@ import '../../../core/exchange/exchange_models.dart';
 import '../../../core/exchange/exchange_registry.dart';
 import '../../../core/exchange/exchange_scope.dart';
 import '../../../core/exchange/scoped_read.dart';
+import '../../avatar/domain/avatar_body.dart';
 import '../../avatar/domain/avatar_colors.dart';
 import '../../avatar/domain/avatar_display.dart';
 import '../../avatar/domain/avatar_model.dart';
@@ -353,6 +354,9 @@ class _PortfolioScreenState extends ConsumerState<PortfolioScreen> {
               ),
               if (avatarEnabled)
                 FloatingAvatar(
+                  body:
+                      ref.watch(avatarBodiesProvider)[model.id] ??
+                      AvatarBody.defaults,
                   key: ValueKey('home-avatar-${model.id}'),
                   model: model,
                   mood: avatarMoodFor(avatarRatio, hidden: isBalanceHidden),

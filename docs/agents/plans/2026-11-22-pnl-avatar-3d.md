@@ -182,7 +182,7 @@ Default off. Rollback: revert feature files; user removes pubspec entries.
 | 6.0 | Revision 6 (VRMA dances and gestures, motion level setting) — APPROVED 2026-11-28; T159–T162 PASS | User request 2026-11-28 |
 | 6.1 | Revision 6.1 (dance redesign) — APPROVED 2026-11-28; T163 PASS | User report 2026-11-28 |
 | 7.0 | Revision 7 (outfit fit, motion smoothing) — APPROVED 2026-12-23; T166, T167 PASS (T167 after R01); device check pending | User report 2026-12-23 |
-| 8.0 | Revision 8 (body proportions) — APPROVED 2026-12-23; T168 PASS (R01, R02) | User request 2026-12-23 |
+| 8.0 | Revision 8 (body proportions) — APPROVED 2026-12-23; T168 PASS (R01, R02), T169 PASS (R01) | User request 2026-12-23 |
 | 4.0 | Revision 4 added (outfit mixing; supersedes 3.1 plan) — READY_FOR_APPROVAL | User request 2026-11-24 |
 | 3.1 | Revision 3.1 added (Donut part mapping, initial colours) — READY_FOR_APPROVAL | T152 device findings |
 | 3.0 | Revision 3 added (colour customization) — READY_FOR_APPROVAL | User request 2026-11-24 |

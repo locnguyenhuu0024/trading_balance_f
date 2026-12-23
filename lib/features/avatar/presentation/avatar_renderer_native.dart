@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import '../domain/avatar_body.dart';
 import '../domain/avatar_colors.dart';
 import '../domain/avatar_display.dart';
 import '../domain/avatar_model.dart';
@@ -29,6 +30,7 @@ class _NativeAvatarRenderer implements AvatarRenderer {
   final _controller = WebViewController();
   final _events = StreamController<AvatarEvent>();
   AvatarMood _mood = AvatarMood.neutral;
+  AvatarBody _body = AvatarBody.defaults;
   AvatarColors _colors = AvatarColors.empty;
   List<String> _outfit = const [];
   AvatarFraming _framing = AvatarFraming.full;
@@ -102,6 +104,7 @@ class _NativeAvatarRenderer implements AvatarRenderer {
         _send({'type': 'setMood', 'mood': _mood.wireName}),
         _send({'type': 'setColors', 'colors': _colors.toJson()}),
         _send({'type': 'setOutfit', 'items': _outfit}),
+        _send({'type': 'setBody', 'body': _body.toJson()}),
         _send({'type': 'setFraming', 'mode': _framing.wireName}),
         _send({'type': 'setMotionLevel', 'level': _motionLevel.wireName}),
         if (_paused) _send({'type': 'setPaused', 'paused': true}),
@@ -186,6 +189,12 @@ class _NativeAvatarRenderer implements AvatarRenderer {
   void setColors(AvatarColors colors) {
     _colors = colors;
     unawaited(_send({'type': 'setColors', 'colors': colors.toJson()}));
+  }
+
+  @override
+  void setBody(AvatarBody body) {
+    _body = body;
+    unawaited(_send({'type': 'setBody', 'body': body.toJson()}));
   }
 
   @override

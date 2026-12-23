@@ -20,22 +20,8 @@
     "reason": "MATERIAL_RUNTIME_AND_FLUTTER"
   },
   "allowed_writes": [
-    "lib/features/avatar/domain/avatar_body.dart",
-    "test/features/avatar/avatar_body_test.dart",
-    "lib/features/avatar/presentation/avatar_renderer.dart",
-    "lib/features/avatar/presentation/avatar_renderer_native.dart",
-    "lib/features/avatar/presentation/avatar_renderer_web.dart",
-    "lib/features/avatar/presentation/avatar_view.dart",
-    "lib/features/avatar/presentation/floating_avatar.dart",
-    "lib/features/portfolio/presentation/portfolio_screen.dart",
     "lib/features/settings/presentation/settings_avatar_customize_page.dart",
-    "lib/core/security/secure_storage_helper.dart",
-    "lib/main.dart",
-    "test/features/avatar/floating_avatar_test.dart",
-    "test/features/settings/settings_avatar_customize_page_test.dart",
-    "test/features/settings/settings_avatar_model_picker_test.dart",
-    "test/features/portfolio/portfolio_avatar_test.dart",
-    "test/core/widgets/app_startup_test.dart"
+    "test/features/settings/settings_avatar_customize_page_test.dart"
   ],
   "dependencies": [
     {

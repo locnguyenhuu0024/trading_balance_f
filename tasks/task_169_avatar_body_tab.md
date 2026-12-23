@@ -1,6 +1,6 @@
 # Task 169 — Avatar customize: "Cơ thể" tab, storage and wiring
 
-Status: APPROVED (user, 2026-12-23)
+Status: PASS (coordinator audit, 2026-12-23)
 Agent Role: implementation_executor
 Executor Class: E3
 Target Model: gpt-6.2-sol
@@ -43,3 +43,26 @@ Task Buildability Gate: `flutter analyze --no-pub` and `flutter build web --no-p
 
 ## 7. Stop Conditions
 A needed file is outside §3, or the wire contract differs from T168: BLOCKED.
+
+## 8. Remediation R01 (coordinator, 2026-12-23)
+
+Attempt `ce6737f2…` was verified on the host: RED fails on the old sources, 91/91 focused tests, analyze clean, web build OK; sliders, presets and saving work in the browser. One regression: the pinned preview was applied to every tab. At 390x800 the colour tab now has about 260 px for its controls, so the hue ring can never be seen whole; before, the entire page scrolled. §5.4 asks for the pinned preview on the body tab only.
+
+The checkout already contains the attempt's work. Keep it. Files in scope for R01: `lib/features/settings/presentation/settings_avatar_customize_page.dart`, `test/features/settings/settings_avatar_customize_page_test.dart`.
+
+1. `Màu sắc` and `Phối đồ`: the whole page scrolls as one, with the original preview height (no 180 px reserve), as before this task.
+2. `Cơ thể`: unchanged from the attempt (preview pinned, only the controls scroll).
+3. The preview must stay the same mounted widget across tab changes: same position in the tree, no renderer recreation or reparenting. Suggested: one outer scroll view for all tabs; on the body tab the controls sit in a box of exactly the remaining height with their own scroll view. Opening the body tab after scrolling must show the preview.
+4. Tests (`RED-169-R01` / `GREEN-169-R01`) at 390x800: on the colour tab, scrolling makes the whole `HueRingPicker` fit inside the viewport and moves the preview; on the body tab, scrolling the controls leaves the preview in place, also when the colour tab was scrolled first; switching through all tabs creates exactly one renderer and disposes none. Keep the 320 dp test.
+
+Flutter cannot run in the sandbox: report `NOT_RUN`/`BLOCKED` as in §2; the coordinator verifies on the host.
+
+## 9. Coordinator Audit (2026-12-23) — PASS
+
+Attempts: `ce6737f2…` REWORK (hue ring no longer fully visible, R01), `2afdf6b9…` PASS. Both reported BLOCKED only because Flutter cannot run in the sandbox. Effective route: UNVERIFIABLE.
+
+- Scope exact. RED-169 fails on the T168 sources (missing `avatar_body.dart`); RED-169-R01 fails 2 tests on attempt 1; GREEN passes.
+- Host: `flutter analyze` clean; full suite 821/821 (110 files in two file groups); `flutter build web` OK.
+- Browser at 390x800 (Pixiv): presets, slider drag, save, restore after reload; the whole hue ring is reachable again. Home wiring is covered by widget tests only, because the test build had no exchange account.
+- Do not use `--total-shards` on this suite: it separates order-dependent tests in the Strategy and Fractal files; the Fractal case also fails that way on the pre-T169 code.
+- Not verified: Android and iOS builds, and a real device.

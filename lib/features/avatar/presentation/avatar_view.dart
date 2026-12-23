@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../domain/avatar_body.dart';
 import '../domain/avatar_colors.dart';
 import '../domain/avatar_display.dart';
 import '../domain/avatar_model.dart';
@@ -19,6 +20,7 @@ class AvatarView extends ConsumerStatefulWidget {
     required this.mood,
     required this.colors,
     this.outfit = const [],
+    this.body = AvatarBody.defaults,
     this.framing = AvatarFraming.full,
     this.motionLevel = AvatarMotionLevel.moderate,
     this.motionRequest,
@@ -33,6 +35,7 @@ class AvatarView extends ConsumerStatefulWidget {
   final AvatarMood mood;
   final AvatarColors colors;
   final List<String> outfit;
+  final AvatarBody body;
   final AvatarFraming framing;
   final AvatarMotionLevel motionLevel;
   final ({String id, int serial})? motionRequest;
@@ -68,6 +71,7 @@ class _AvatarViewState extends ConsumerState<AvatarView>
     _renderer.setMood(widget.mood);
     _renderer.setColors(widget.colors);
     _renderer.setOutfit(widget.outfit);
+    _renderer.setBody(widget.body);
     _renderer.setFraming(widget.framing);
     _renderer.setMotionLevel(widget.motionLevel);
     _lastMotionRequest = widget.motionRequest;
@@ -99,6 +103,9 @@ class _AvatarViewState extends ConsumerState<AvatarView>
     }
     if (!listEquals(widget.outfit, oldWidget.outfit)) {
       _renderer.setOutfit(widget.outfit);
+    }
+    if (widget.body != oldWidget.body) {
+      _renderer.setBody(widget.body);
     }
     if (widget.framing != oldWidget.framing) {
       _renderer.setFraming(widget.framing);

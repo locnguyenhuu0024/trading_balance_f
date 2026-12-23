@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:trading_balance_f/features/avatar/domain/avatar_body.dart';
 import 'package:trading_balance_f/features/avatar/domain/avatar_colors.dart';
 import 'package:trading_balance_f/features/avatar/domain/avatar_display.dart';
 import 'package:trading_balance_f/features/avatar/domain/avatar_model.dart';
@@ -327,28 +328,33 @@ void main() {
       const Color(0xff2859b0),
     );
 
-    Future<void> show(AvatarColors colors) => tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          avatarRendererFactoryProvider.overrideWithValue((_) => renderer),
-        ],
-        child: MaterialApp(
-          home: FloatingAvatar(
-            model: model,
-            mood: AvatarMood.neutral,
-            colors: colors,
+    Future<void> show(AvatarColors colors, AvatarBody body) =>
+        tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              avatarRendererFactoryProvider.overrideWithValue((_) => renderer),
+            ],
+            child: MaterialApp(
+              home: FloatingAvatar(
+                model: model,
+                mood: AvatarMood.neutral,
+                colors: colors,
+                body: body,
+              ),
+            ),
           ),
-        ),
-      ),
-    );
+        );
 
-    await show(AvatarColors.empty);
+    final body = AvatarBody.defaults.withPart(AvatarBodyPart.legs, 104);
+    await show(AvatarColors.empty, AvatarBody.defaults);
     renderer.emit(const AvatarModelLoaded());
     await tester.pump();
-    await show(custom);
+    await show(custom, body);
     await show(
       AvatarColors.empty.withPart(AvatarPart.top, const Color(0xff2859b0)),
+      AvatarBody.defaults.withPart(AvatarBodyPart.legs, 104),
     );
+    expect(renderer.bodies, [AvatarBody.defaults, body]);
 
     expect(renderer.colors, [AvatarColors.empty, custom]);
     expect(renderer.moods, [AvatarMood.neutral]);
@@ -515,6 +521,7 @@ class FakeAvatarRenderer implements AvatarRenderer {
   final _events = StreamController<AvatarEvent>();
   final moods = <AvatarMood>[];
   final colors = <AvatarColors>[];
+  final bodies = <AvatarBody>[];
   final outfits = <List<String>>[];
   final framings = <AvatarFraming>[];
   final pauses = <bool>[];
@@ -534,6 +541,9 @@ class FakeAvatarRenderer implements AvatarRenderer {
 
   @override
   void setMood(AvatarMood mood) => moods.add(mood);
+
+  @override
+  void setBody(AvatarBody value) => bodies.add(value);
 
   @override
   void setColors(AvatarColors value) => colors.add(value);
