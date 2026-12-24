@@ -23,6 +23,7 @@ import '../../avatar/domain/avatar_model.dart';
 import '../../avatar/domain/avatar_motion.dart';
 import '../../portfolio/presentation/portfolio_screen.dart';
 import 'settings_avatar_model_page.dart';
+import 'settings_screen_layout_page.dart';
 import 'settings_trade_access_page.dart';
 
 // --- Các Provider quản lý cấu hình toàn cục ---
@@ -830,6 +831,44 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               trailing: compactSettings
                                   ? null
                                   : appTextScaleSelector,
+                            ),
+                            Divider(
+                              height: 1,
+                              color: isDark ? palette.border : palette.surface,
+                              indent: 52,
+                            ),
+                            ListTile(
+                              key: const Key('settings-screen-layout-button'),
+                              leading: Icon(
+                                Icons.swap_vert_rounded,
+                                color: textColor,
+                                size: 22,
+                              ),
+                              title: Text(
+                                'Sắp xếp màn hình',
+                                style: TextStyle(
+                                  color: textColor,
+                                  fontWeight: FontWeight.w500,
+                                  fontSize: 14,
+                                ),
+                              ),
+                              subtitle: Text(
+                                'Thứ tự và ẩn hiện ở thanh dưới và mục Thêm',
+                                style: TextStyle(
+                                  color: sectionTitleColor,
+                                  fontSize: 12,
+                                ),
+                              ),
+                              trailing: Icon(
+                                Icons.chevron_right_rounded,
+                                color: sectionTitleColor,
+                              ),
+                              onTap: () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) =>
+                                      const SettingsScreenLayoutPage(),
+                                ),
+                              ),
                             ),
                           ],
                         ),

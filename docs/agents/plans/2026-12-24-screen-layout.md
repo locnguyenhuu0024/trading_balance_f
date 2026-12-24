@@ -1,6 +1,6 @@
 # Implementation Plan: Arrange and hide the app's screens
 
-Status: APPROVED (user, chat, 2026-12-24: "Duyệt, làm luôn")
+Status: DONE (approved by the user, chat, 2026-12-24: "Duyệt, làm luôn")
 Revision: 1
 Date: 2026-12-24
 Tier: M
