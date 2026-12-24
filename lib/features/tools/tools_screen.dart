@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../core/navigation/navigation_content_frame.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/app_motion.dart';
+import '../dca_simulator/presentation/dca_simulator_screen.dart';
 import '../fractal_tracker/presentation/fractal_screen.dart';
 import '../settings/presentation/settings_screen.dart';
 import '../connections/connections_screen.dart';
@@ -55,6 +56,15 @@ class ToolsScreen extends StatelessWidget {
               AppEntrance(
                 index: 2,
                 child: _ToolCard(
+                  icon: Icons.query_stats_outlined,
+                  title: 'Mô phỏng DCA',
+                  subtitle: 'Tích lũy SOL x2 từ vị thế hiện tại',
+                  destination: (_) => const DcaSimulatorScreen(),
+                ),
+              ),
+              AppEntrance(
+                index: 3,
+                child: _ToolCard(
                   icon: Icons.key_outlined,
                   title: 'Sàn & tài khoản',
                   subtitle: 'Thêm, đổi hoặc quản lý kết nối',
@@ -62,7 +72,7 @@ class ToolsScreen extends StatelessWidget {
                 ),
               ),
               AppEntrance(
-                index: 3,
+                index: 4,
                 child: _ToolCard(
                   icon: Icons.settings_outlined,
                   title: 'Cài đặt',

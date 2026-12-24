@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:trading_balance_f/core/security/secure_storage_helper.dart';
+import 'package:trading_balance_f/features/dca_simulator/presentation/dca_simulator_screen.dart';
 import 'package:trading_balance_f/features/fractal_tracker/presentation/fractal_screen.dart';
 import 'package:trading_balance_f/features/settings/presentation/settings_screen.dart';
 import 'package:trading_balance_f/features/connections/connections_screen.dart';
@@ -27,7 +28,7 @@ class _EmptyWatchlistStorage implements WatchlistStorage {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('all four tool cards open their destination', (tester) async {
+  testWidgets('all five tool cards open their destination', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final preferences = await SharedPreferences.getInstance();
     final watchlist = WatchlistController(
@@ -66,6 +67,8 @@ void main() {
     expect(find.text('Hiển thị, tiền tệ, múi giờ'), findsOneWidget);
     expect(find.text('BMAG'), findsOneWidget);
     expect(find.text('Hỗ trợ / kháng cự'), findsOneWidget);
+    expect(find.text('Mô phỏng DCA'), findsOneWidget);
+    expect(find.text('Tích lũy SOL x2 từ vị thế hiện tại'), findsOneWidget);
     expect(find.text('Sàn & tài khoản'), findsOneWidget);
     expect(find.text('Cài đặt'), findsOneWidget);
 
@@ -79,6 +82,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(SupportResistanceScreen), findsOneWidget);
     Navigator.of(tester.element(find.byType(SupportResistanceScreen))).pop();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Mô phỏng DCA'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DcaSimulatorScreen), findsOneWidget);
+    Navigator.of(tester.element(find.byType(DcaSimulatorScreen))).pop();
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Sàn & tài khoản'));

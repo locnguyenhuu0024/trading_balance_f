@@ -1,6 +1,6 @@
 # Task 177 — DCA simulator: screen
 
-Status: PENDING
+Status: PASS (coordinator, 2026-12-24)
 Specification: `docs/agents/specs/2026-12-24-dca-simulator-design.md` (Revision 2)
 Plan: PLAN-20261224-dca-simulator-r2
 Agent Role: coordinator (task-specific override, spec D-4); no Codex dispatch
@@ -15,7 +15,7 @@ Depends on: T176 PASS
 - Text in Vietnamese; prices and amounts formatted like the rest of the app.
 
 ## Scope
-Allowed: `lib/features/dca_simulator/presentation/**`, `lib/features/tools/tools_screen.dart` (one card), `test/features/dca_simulator/**`, `test/features/tools/tools_screen_test.dart`. Everything else is forbidden, protected configuration included.
+Allowed: `lib/features/dca_simulator/presentation/**`, `lib/features/tools/tools_screen.dart` (one card), `test/features/dca_simulator/**`, `test/features/tools/tools_screen_test.dart`, and `test/core/widgets/app_motion_screens_test.dart` (card count, approved by the user on 2026-12-24). Everything else is forbidden, protected configuration included.
 
 ## Verification
 - RED: no position shows its reason and no figure; an invalid price keeps the last results and shows an error; hidden balances leave no amount in text or semantics; D shows the touch and no net assets figure.
@@ -23,4 +23,8 @@ Allowed: `lib/features/dca_simulator/presentation/**`, `lib/features/tools/tools
 - Gate: `flutter analyze --no-pub`; `flutter build web --no-pub`.
 
 ## Result
-PENDING
+RED: without the hidden-balance check, the invalid-value error, the edited mark and the liquidation marks, 4 of 17 tests failed.
+GREEN: 17 of 17, and the tool card test. Analyzer clean. `flutter build web --no-pub` exit 0 after the last product change.
+Seen in a browser with a made-up account: 1280 px light, 390 px dark, no console errors.
+Whole suite in three groups: 907 tests pass. `test/core/widgets/app_motion_screens_test.dart` expected 4 tool cards; the user approved changing it to 5 (chat, 2026-12-24: "Sửa và commit"), and its group was run again.
+Not checked: a phone, an iOS build, a real Binance account. Audit by the same session that wrote the code.

@@ -99,6 +99,7 @@ List<Override> dcaOverrides(
   DcaAccountAdapter adapter, {
   DcaCosts? costs,
   String connection = 'binance',
+  DateTime Function()? clock,
 }) => [
   selectedConnectionIdProvider.overrideWith((ref) => connection),
   exchangeRegistryProvider.overrideWith(
@@ -124,5 +125,7 @@ List<Override> dcaOverrides(
   binanceCostControllerProvider.overrideWith(
     (ref) async => costs ?? DcaCosts(),
   ),
-  dcaClockProvider.overrideWithValue(() => DateTime.utc(2027, 1, 1, 9, 30)),
+  dcaClockProvider.overrideWithValue(
+    clock ?? () => DateTime.utc(2027, 1, 1, 9, 30),
+  ),
 ];

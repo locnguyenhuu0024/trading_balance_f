@@ -60,7 +60,7 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 100));
     final entrances = find.byType(AppEntrance);
-    expect(entrances, findsNWidgets(4));
+    expect(entrances, findsNWidgets(5));
     final transition = tester.widget<FadeTransition>(
       find
           .descendant(
@@ -71,7 +71,7 @@ void main() {
     );
     expect(transition.opacity.value, lessThan(1));
     await tester.pumpAndSettle();
-    for (var index = 0; index < 4; index++) {
+    for (var index = 0; index < 5; index++) {
       final entrance = entrances.at(index);
       expect(tester.widget<AppEntrance>(entrance).index, index);
       final fade = tester.widget<FadeTransition>(
@@ -84,6 +84,7 @@ void main() {
     for (final title in [
       'BMAG',
       'Hỗ trợ / kháng cự',
+      'Mô phỏng DCA',
       'Sàn & tài khoản',
       'Cài đặt',
     ]) {
