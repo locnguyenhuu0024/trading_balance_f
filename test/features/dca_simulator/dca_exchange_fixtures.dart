@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -156,8 +157,11 @@ class DcaExchanges {
     this.okxFails = false,
     this.failing = const {},
     this.isWeb = false,
+    this.account,
+    this.futures = const [],
     List<Map<String, dynamic>>? okxRows,
-  }) : storage = _Storage(hasOkx: hasOkx, hasBinance: hasBinance),
+    SecureStorageHelper? terms,
+  }) : storage = _Storage(hasOkx, hasBinance, terms),
        okxRows =
            okxRows ??
            [
@@ -173,6 +177,11 @@ class DcaExchanges {
   /// Path prefixes of Binance that answer with an error.
   final Set<String> failing;
   final bool isWeb;
+
+  /// Replaces the HTTP answers of Binance, together with [futures].
+  FutureOr<AccountSnapshot> Function()? account;
+  final List<ExchangePosition> futures;
+  int accountReads = 0;
   final okxPaths = <String>[];
   final methods = <String>{};
   Future<void>? okxGate;
@@ -241,6 +250,7 @@ class DcaExchanges {
     secureStorageProvider.overrideWithValue(storage),
     okxDataClientProvider.overrideWithValue(_OkxClient(this)),
     binanceReaderProvider.overrideWith((ref) async {
+      if (account != null) return _Reader(this);
       final coordinator = RequestCoordinator(minimumSpacing: Duration.zero);
       final dio = Dio()..httpClientAdapter = _Transport(_binance);
       return BinanceReader(
@@ -264,9 +274,12 @@ class DcaExchanges {
 }
 
 class _Storage extends SecureStorageHelper {
-  _Storage({required this.hasOkx, required this.hasBinance})
+  _Storage(this.hasOkx, this.hasBinance, this._real)
     : super(const FlutterSecureStorage());
   final bool hasOkx, hasBinance;
+
+  /// Where the terms are kept when that is what is tested.
+  final SecureStorageHelper? _real;
   String? _terms;
 
   @override
@@ -280,9 +293,28 @@ class _Storage extends SecureStorageHelper {
   @override
   Future<String?> getBinanceApiSecret() async => hasBinance ? 'secret' : null;
   @override
-  Future<String?> getDcaSimulationJson() async => _terms;
+  Future<String?> getDcaSimulationJson() async =>
+      _real == null ? _terms : await _real.getDcaSimulationJson();
   @override
-  Future<void> saveDcaSimulationJson(String json) async => _terms = json;
+  Future<void> saveDcaSimulationJson(String json) async =>
+      _real == null ? _terms = json : await _real.saveDcaSimulationJson(json);
+}
+
+class _Reader implements BinanceReader {
+  _Reader(this._exchanges);
+  final DcaExchanges _exchanges;
+
+  @override
+  Future<AccountSnapshot> readAccount() async {
+    _exchanges.accountReads++;
+    return _exchanges.account!();
+  }
+
+  @override
+  Future<List<ExchangePosition>> readPositions() async => _exchanges.futures;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _OkxClient extends OkxDataClient {

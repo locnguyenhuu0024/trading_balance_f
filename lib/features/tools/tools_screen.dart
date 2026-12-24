@@ -58,7 +58,7 @@ class ToolsScreen extends StatelessWidget {
                 child: _ToolCard(
                   icon: Icons.query_stats_outlined,
                   title: 'Mô phỏng DCA',
-                  subtitle: 'Tích lũy SOL x2 từ vị thế hiện tại',
+                  subtitle: 'Thử 5 kịch bản giá với vị thế đang có',
                   destination: (_) => const DcaSimulatorScreen(),
                 ),
               ),

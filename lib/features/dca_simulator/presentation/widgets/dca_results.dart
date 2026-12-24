@@ -93,11 +93,13 @@ class DcaFigures extends StatelessWidget {
 class DcaComparison extends StatelessWidget {
   const DcaComparison({
     super.key,
+    required this.words,
     required this.runs,
     required this.selected,
     required this.onSelected,
   });
 
+  final DcaWords words;
   final List<DcaRun> runs;
   final DcaScenario selected;
   final ValueChanged<DcaScenario> onSelected;
@@ -183,7 +185,7 @@ class DcaComparison extends StatelessWidget {
                   if (stop != null)
                     Text(
                       'Thanh lý ${dcaMonthName(stop.date)} · '
-                      'vốn đã nạp ${dcaMoney(capital)} USDT',
+                      'vốn đã nạp ${dcaMoney(capital)} ${words.quote}',
                       style: muted.copyWith(
                         color: palette.ink,
                         fontWeight: FontWeight.bold,
@@ -244,18 +246,33 @@ class DcaComparison extends StatelessWidget {
 class DcaDetails extends StatelessWidget {
   const DcaDetails({
     super.key,
+    required this.words,
+    required this.price,
     required this.runs,
     required this.selected,
     required this.dates,
   });
 
+  final DcaWords words;
+
+  /// Today's price.
+  final double price;
   final List<DcaRun> runs;
   final DcaScenario selected;
   final List<DateTime> dates;
 
+  /// Above today for a long; the same steps below it for a short.
+  List<double> get _holdPrices => [
+    for (final step in dcaHoldPrices(words.coin, price))
+      words.isShort
+          ? double.parse((price * price / step).toStringAsPrecision(2))
+          : step,
+  ];
+
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
+    final DcaWords(:coin, :quote, :isContract) = words;
     final run = runs.firstWhere((run) => run.scenario == selected);
     final DcaRun(:scenario, :prices, :result) = run;
     final DcaResult(:months, liquidation: stop) = result;
@@ -274,19 +291,19 @@ class DcaDetails extends StatelessWidget {
           const SizedBox(height: AppTokens.space3),
           if (stop != null)
             Text(
-              'Thanh lý ngày ${dcaDay(stop.date)}: giá ${dcaMoney(stop.price)} '
-              'chạm ngưỡng ${dcaMoney(stop.threshold)}. '
-              'Đã nạp ${dcaMoney(stop.capital)} USDT; '
+              'Thanh lý ngày ${dcaDay(stop.date)}: giá ${dcaPrice(stop.price)} '
+              'chạm ngưỡng ${dcaPrice(stop.threshold)}. '
+              'Đã nạp ${dcaMoney(stop.capital)} $quote; '
               'không xác định được tài sản còn lại.',
               style: const TextStyle(fontWeight: FontWeight.bold),
             )
           else
             DcaFigures([
-              ('Tài sản ròng', '${dcaMoney(last!.netAssets)} USDT', null),
-              ('Vốn đã nạp', '${dcaMoney(last.capital)} USDT', null),
+              ('Tài sản ròng', '${dcaMoney(last!.netAssets)} $quote', null),
+              ('Vốn đã nạp', '${dcaMoney(last.capital)} $quote', null),
               (
                 'Lãi/lỗ',
-                '${dcaSigned(last.profit)} USDT',
+                '${dcaSigned(last.profit)} $quote',
                 resolvePnlColor(last.profit, palette),
               ),
               (
@@ -294,27 +311,34 @@ class DcaDetails extends StatelessWidget {
                 dcaPercent(last.roiPercent, signed: true),
                 resolvePnlColor(last.roiPercent, palette),
               ),
-              ('SOL đang giữ', dcaQuantity(last.quantity), null),
-              ('Giá vốn', dcaMoney(last.entry), null),
-              ('Hòa vốn gồm lãi vay', dcaMoney(last.breakEven), null),
-              ('Ngưỡng thanh lý', dcaMoney(last.thresholdAfter), null),
+              (words.quantity, dcaQuantity(last.quantity), null),
+              (words.entry, dcaPrice(last.entry), null),
+              (words.breakEven, dcaPrice(last.breakEven), null),
+              ('Ngưỡng thanh lý', dcaThreshold(last.thresholdAfter), null),
               ('Còn cách thanh lý', dcaPercent(last.distancePercent), null),
-              ('Nợ gồm lãi vay', '${dcaMoney(last.debt)} USDT', null),
-              ('Lãi vay', '${dcaMoney(last.interest)} USDT', null),
-              ('Tài sản / nợ', dcaMoney(last.marginLevel), null),
+              if (isContract)
+                ('Giá trị vị thế', '${dcaMoney(last.marketValue)} $quote', null)
+              else
+                ('Nợ gồm lãi vay', '${dcaMoney(last.debt)} $quote', null),
+              (words.cost, '${dcaMoney(last.interest)} $quote', null),
+              if (!isContract)
+                ('Tài sản / nợ', dcaMoney(last.marginLevel), null),
               ('Đòn bẩy', _times(last.leverage), null),
             ]),
           if (noRoi) ...[
             const SizedBox(height: AppTokens.space2),
             Text(
-              'Giá trị mua ban đầu không lớn hơn nợ gốc, nên có tháng '
-              'không tính được ROI.',
+              words.isPlainLong
+                  ? 'Giá trị mua ban đầu không lớn hơn nợ gốc, nên có tháng '
+                        'không tính được ROI.'
+                  : 'Vốn ban đầu không lớn hơn 0, nên có tháng không tính '
+                        'được ROI.',
               style: TextStyle(color: palette.muted, fontSize: 12),
             ),
           ],
           const SizedBox(height: AppTokens.space5),
           DcaLineChart(
-            title: 'Giá SOL giả định của 5 kịch bản (USDT)',
+            title: 'Giá $coin giả định của 5 kịch bản ($quote)',
             dates: dates,
             series: [
               for (final other in runs)
@@ -326,14 +350,15 @@ class DcaDetails extends StatelessWidget {
                 ),
             ],
             summary:
-                'Biểu đồ giá SOL. Kịch bản ${scenario.letter} từ '
-                '${dcaMoney(prices.first)} đến ${dcaMoney(prices.last)}, '
-                'thấp nhất ${dcaMoney(prices.reduce(math.min))}, '
-                'cao nhất ${dcaMoney(prices.reduce(math.max))}.',
+                'Biểu đồ giá $coin. Kịch bản ${scenario.letter} từ '
+                '${dcaPrice(prices.first)} đến ${dcaPrice(prices.last)}, '
+                'thấp nhất ${dcaPrice(prices.reduce(math.min))}, '
+                'cao nhất ${dcaPrice(prices.reduce(math.max))}.',
           ),
           const SizedBox(height: AppTokens.space5),
           DcaLineChart(
-            title: 'Giá, giá vốn và ngưỡng thanh lý (USDT)',
+            title:
+                'Giá, ${words.entry.toLowerCase()} và ngưỡng thanh lý ($quote)',
             dates: dates,
             touched: stop?.month,
             series: [
@@ -344,7 +369,7 @@ class DcaDetails extends StatelessWidget {
               ),
               if (last?.entry != null)
                 DcaSeries(
-                  name: 'Giá vốn',
+                  name: words.entry,
                   values: [for (final m in months) m.entry!],
                   line: DcaLine.dashed,
                 ),
@@ -359,16 +384,16 @@ class DcaDetails extends StatelessWidget {
             ],
             summary: stop == null
                 ? 'Biểu đồ giá và ngưỡng thanh lý. Cuối kỳ giá '
-                      '${dcaMoney(last!.price)}, giá vốn '
-                      '${dcaMoney(last.entry)}, ngưỡng '
-                      '${dcaMoney(last.thresholdAfter)}.'
+                      '${dcaPrice(last!.price)}, ${words.entry.toLowerCase()} '
+                      '${dcaPrice(last.entry)}, ngưỡng '
+                      '${dcaPrice(last.thresholdAfter)}.'
                 : 'Biểu đồ giá và ngưỡng thanh lý. Giá chạm ngưỡng ở '
                       '${dcaMonthName(stop.date)}.',
           ),
           if (last?.capital != null) ...[
             const SizedBox(height: AppTokens.space5),
             DcaLineChart(
-              title: 'Vốn đã nạp và tài sản ròng (USDT)',
+              title: 'Vốn đã nạp và tài sản ròng ($quote)',
               dates: dates,
               series: [
                 DcaSeries(
@@ -392,18 +417,19 @@ class DcaDetails extends StatelessWidget {
           ],
           const SizedBox(height: AppTokens.space5),
           const DcaHeading('Từng tháng'),
-          _MonthTable(result: result, extra: extra),
+          _MonthTable(words: words, result: result, extra: extra),
           if (stop == null) ...[
             const SizedBox(height: AppTokens.space5),
             const DcaHeading('Nếu giữ nguyên sau lần DCA cuối'),
             const SizedBox(height: AppTokens.space1),
             Text(
-              'Tài sản ròng (USDT) theo giá SOL, chưa trừ lãi vay về sau.',
+              'Tài sản ròng ($quote) theo giá $coin, chưa trừ '
+              '${words.cost.toLowerCase()} về sau.',
               style: TextStyle(color: palette.muted, fontSize: 12),
             ),
             const SizedBox(height: AppTokens.space3),
             DcaFigures([
-              for (final price in dcaHoldPrices('SOL', dcaPathBasePrice))
+              for (final price in _holdPrices)
                 (
                   'Giá ${dcaInput(price)}',
                   switch (dcaHoldNetAssets(last!, price)) {
@@ -425,7 +451,12 @@ String _times(double? value) =>
 
 /// Scrolls sideways inside its own area.
 class _MonthTable extends StatefulWidget {
-  const _MonthTable({required this.result, required this.extra});
+  const _MonthTable({
+    required this.words,
+    required this.result,
+    required this.extra,
+  });
+  final DcaWords words;
   final DcaResult result;
 
   /// The touched month when it had no DCA.
@@ -437,26 +468,6 @@ class _MonthTable extends StatefulWidget {
 
 class _MonthTableState extends State<_MonthTable> {
   final _scroll = ScrollController();
-
-  static const _columns = [
-    'Ngày',
-    'Giá',
-    'Trạng thái',
-    'Tài sản ròng',
-    'Vốn đã nạp',
-    'Lãi/lỗ',
-    'ROI',
-    'SOL',
-    'Giá vốn',
-    'Hòa vốn',
-    'Ngưỡng trước',
-    'Ngưỡng sau',
-    'Cách thanh lý',
-    'Nợ',
-    'Lãi vay',
-    'Tài sản / nợ',
-    'Đòn bẩy',
-  ];
 
   @override
   void dispose() {
@@ -473,41 +484,55 @@ class _MonthTableState extends State<_MonthTable> {
         row < months.length && liquidation?.month != row
         ? months[row].profit
         : null;
+    final words = widget.words;
+    final stop = widget.extra;
+    // A column: its name, a month, and the touched month without a DCA.
+    final columns = <(String, String Function(int, DcaMonth), String)>[
+      ('Ngày', (_, m) => dcaDay(m.date), stop == null ? '' : dcaDay(stop.date)),
+      ('Giá', (_, m) => dcaPrice(m.price), dcaPrice(stop?.price)),
+      (
+        'Trạng thái',
+        (row, _) => liquidation?.month == row ? 'Thanh lý' : 'Đang giữ',
+        'Thanh lý',
+      ),
+      (
+        'Tài sản ròng',
+        (row, m) => dcaMoney(liquidation?.month == row ? null : m.netAssets),
+        dcaUnknown,
+      ),
+      ('Vốn đã nạp', (_, m) => dcaMoney(m.capital), dcaMoney(stop?.capital)),
+      ('Lãi/lỗ', (row, _) => dcaSigned(profitAt(row)), dcaUnknown),
+      (
+        'ROI',
+        (row, m) => dcaPercent(
+          liquidation?.month == row ? null : m.roiPercent,
+          signed: true,
+        ),
+        dcaUnknown,
+      ),
+      (words.coin, (_, m) => dcaQuantity(m.quantity), dcaUnknown),
+      (words.entry, (_, m) => dcaPrice(m.entry), dcaUnknown),
+      ('Hòa vốn', (_, m) => dcaPrice(m.breakEven), dcaUnknown),
+      (
+        'Ngưỡng trước',
+        (_, m) => dcaThreshold(m.thresholdBefore),
+        dcaPrice(stop?.threshold),
+      ),
+      ('Ngưỡng sau', (_, m) => dcaThreshold(m.thresholdAfter), dcaUnknown),
+      ('Cách thanh lý', (_, m) => dcaPercent(m.distancePercent), dcaUnknown),
+      if (words.isContract)
+        ('Giá trị vị thế', (_, m) => dcaMoney(m.marketValue), dcaUnknown)
+      else
+        ('Nợ', (_, m) => dcaMoney(m.debt), dcaUnknown),
+      (words.cost, (_, m) => dcaMoney(m.interest), dcaUnknown),
+      if (!words.isContract)
+        ('Tài sản / nợ', (_, m) => dcaMoney(m.marginLevel), dcaUnknown),
+      ('Đòn bẩy', (_, m) => _times(m.leverage), dcaUnknown),
+    ];
     final rows = [
-      for (final (index, m) in months.indexed)
-        [
-          dcaDay(m.date),
-          dcaMoney(m.price),
-          liquidation?.month == index ? 'Thanh lý' : 'Đang giữ',
-          dcaMoney(liquidation?.month == index ? null : m.netAssets),
-          dcaMoney(m.capital),
-          dcaSigned(liquidation?.month == index ? null : m.profit),
-          dcaPercent(
-            liquidation?.month == index ? null : m.roiPercent,
-            signed: true,
-          ),
-          dcaQuantity(m.quantity),
-          dcaMoney(m.entry),
-          dcaMoney(m.breakEven),
-          dcaMoney(m.thresholdBefore),
-          dcaMoney(m.thresholdAfter),
-          dcaPercent(m.distancePercent),
-          dcaMoney(m.debt),
-          dcaMoney(m.interest),
-          dcaMoney(m.marginLevel),
-          _times(m.leverage),
-        ],
-      if (widget.extra case final stop?)
-        [
-          dcaDay(stop.date),
-          dcaMoney(stop.price),
-          'Thanh lý',
-          dcaUnknown,
-          dcaMoney(stop.capital),
-          for (var i = 5; i < 10; i++) dcaUnknown,
-          dcaMoney(stop.threshold),
-          for (var i = 11; i < _columns.length; i++) dcaUnknown,
-        ],
+      for (final (index, month) in months.indexed)
+        [for (final (_, cell, _) in columns) cell(index, month)],
+      if (stop != null) [for (final (_, _, cell) in columns) cell],
     ];
     return Scrollbar(
       controller: _scroll,
@@ -523,7 +548,7 @@ class _MonthTableState extends State<_MonthTable> {
           dataRowMaxHeight: double.infinity,
           dividerThickness: 0.5,
           columns: [
-            for (final (index, name) in _columns.indexed)
+            for (final (index, (name, _, _)) in columns.indexed)
               DataColumn(
                 numeric: index != 0 && index != 2,
                 label: Text(

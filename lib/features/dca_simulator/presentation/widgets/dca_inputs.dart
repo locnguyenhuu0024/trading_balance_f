@@ -11,7 +11,9 @@ class DcaInputsPanel extends StatelessWidget {
   const DcaInputsPanel({
     super.key,
     required this.revision,
+    required this.words,
     required this.position,
+    required this.showsCollateral,
     required this.terms,
     required this.scenario,
     required this.dates,
@@ -24,7 +26,11 @@ class DcaInputsPanel extends StatelessWidget {
 
   /// A new one drops text that is not a valid value.
   final Object revision;
+  final DcaWords words;
   final DcaPosition position;
+
+  /// Margin: whether more than the coin and the loan is in play.
+  final bool showsCollateral;
   final DcaTerms terms;
   final DcaScenario scenario;
   final List<DateTime> dates;
@@ -36,37 +42,50 @@ class DcaInputsPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final typed = terms.pricesOf('SOL')[scenario] ?? const {};
+    final typed = terms.pricesOf(words.coin)[scenario] ?? const {};
+    final DcaWords(:coin, :quote, :isContract, :isShort) = words;
     return KeyedSubtree(
       key: ValueKey(revision),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _heading('Mỗi tháng, ngày 15'),
+          if (!words.isPlainLong) ...[
+            Text(
+              'Nạp tiền tự có làm ký quỹ, rồi '
+              '${isShort ? 'bán khống' : 'mua'} thêm bằng tổng hai khoản.',
+              style: TextStyle(
+                color: AppPalette.of(context).muted,
+                fontSize: 12,
+              ),
+            ),
+            const SizedBox(height: AppTokens.space3),
+          ],
           _FieldGrid([
             DcaNumberField(
               key: const Key('dca-cash'),
-              label: 'Tiền tự có (USDT)',
+              label: 'Tiền tự có ($quote)',
               field: DcaField.cash,
               value: terms.cash,
               onChanged: (v) => onTerms(terms.copyWith(cash: v)),
             ),
             DcaNumberField(
               key: const Key('dca-loan'),
-              label: 'Vay thêm (USDT)',
+              label: words.added,
               field: DcaField.loan,
               value: terms.loan,
               onChanged: (v) => onTerms(terms.copyWith(loan: v)),
             ),
             DcaNumberField(
               key: const Key('dca-rate'),
-              label: 'Lãi vay (%/năm)',
+              label: words.rate,
               field: DcaField.ratePercent,
-              value: terms.ratePercent,
-              onChanged: (v) => onTerms(terms.copyWith(ratePercent: v)),
+              value: terms.rateOf(words.kind, isShort: isShort),
+              onChanged: (v) =>
+                  onTerms(terms.withRate(words.kind, v, isShort: isShort)),
             ),
           ]),
-          _heading('Giá SOL của kịch bản ${scenario.letter}'),
+          _heading('Giá $coin của kịch bản ${scenario.letter}'),
           _FieldGrid([
             for (final (month, price) in prices.indexed)
               DcaNumberField(
@@ -82,39 +101,63 @@ class DcaInputsPanel extends StatelessWidget {
           _FieldGrid([
             DcaNumberField(
               key: const Key('dca-quantity'),
-              label: 'Số SOL',
+              label: 'Số $coin',
               field: DcaField.quantity,
               value: position.quantity,
               onChanged: (v) => onPosition(position.copyWith(quantity: v)),
             ),
             DcaNumberField(
               key: const Key('dca-entry'),
-              label: 'Giá vốn (USDT)',
+              label: '${words.entry} ($quote)',
               field: DcaField.entry,
               value: position.entry,
               onChanged: (v) => onPosition(position.copyWith(entry: v)),
             ),
-            DcaNumberField(
-              key: const Key('dca-principal'),
-              label: 'Nợ gốc (USDT)',
-              field: DcaField.principal,
-              value: position.principal,
-              onChanged: (v) => onPosition(position.copyWith(principal: v)),
-            ),
-            DcaNumberField(
-              key: const Key('dca-interest'),
-              label: 'Lãi đã tính (USDT)',
-              field: DcaField.interest,
-              value: position.interest,
-              onChanged: (v) => onPosition(position.copyWith(interest: v)),
-            ),
-            DcaNumberField(
-              key: const Key('dca-ratio'),
-              label: 'Tỷ lệ thanh lý',
-              field: DcaField.ratio,
-              value: position.ratio,
-              onChanged: (v) => onPosition(position.copyWith(ratio: v)),
-            ),
+            if (isContract || showsCollateral)
+              DcaNumberField(
+                key: const Key('dca-collateral'),
+                label: isContract
+                    ? 'Ký quỹ ($quote)'
+                    : isShort
+                    ? 'Tiền đang giữ ($quote)'
+                    : 'Tài sản khác ($quote)',
+                field: DcaField.principal,
+                value: position.otherAssets,
+                onChanged: (v) => onPosition(position.copyWith(otherAssets: v)),
+              ),
+            if (isContract)
+              DcaNumberField(
+                key: const Key('dca-maintenance'),
+                label: 'Ký quỹ duy trì (%)',
+                field: DcaField.ratePercent,
+                max: 50,
+                value: position.maintenance * 100,
+                onChanged: (v) =>
+                    onPosition(position.copyWith(maintenance: v / 100)),
+              )
+            else ...[
+              DcaNumberField(
+                key: const Key('dca-principal'),
+                label: isShort ? 'Nợ tiền ($quote)' : 'Nợ gốc ($quote)',
+                field: DcaField.principal,
+                value: position.principal,
+                onChanged: (v) => onPosition(position.copyWith(principal: v)),
+              ),
+              DcaNumberField(
+                key: const Key('dca-interest'),
+                label: 'Lãi đã tính ($quote)',
+                field: DcaField.interest,
+                value: position.interest,
+                onChanged: (v) => onPosition(position.copyWith(interest: v)),
+              ),
+              DcaNumberField(
+                key: const Key('dca-ratio'),
+                label: 'Tỷ lệ thanh lý',
+                field: DcaField.ratio,
+                value: position.ratio,
+                onChanged: (v) => onPosition(position.copyWith(ratio: v)),
+              ),
+            ],
           ]),
           const SizedBox(height: AppTokens.space3),
           OutlinedButton(
@@ -175,10 +218,14 @@ class DcaNumberField extends StatefulWidget {
     required this.value,
     required this.onChanged,
     this.note,
+    this.max,
   });
 
   final String label;
   final DcaField field;
+
+  /// A limit below the one of [field].
+  final double? max;
   final double? value;
   final ValueChanged<double> onChanged;
   final String? note;
@@ -195,8 +242,7 @@ class _DcaNumberFieldState extends State<DcaNumberField> {
   void didUpdateWidget(DcaNumberField old) {
     super.didUpdateWidget(old);
     // A value from elsewhere replaces the text; an own one leaves it as typed.
-    if (widget.value != old.value &&
-        widget.value != widget.field.parse(_controller.text)) {
+    if (widget.value != old.value && !_isTyped(widget.value)) {
       _controller.text = dcaInput(widget.value);
       _invalid = false;
     }
@@ -208,14 +254,30 @@ class _DcaNumberFieldState extends State<DcaNumberField> {
     super.dispose();
   }
 
-  void _changed(String text) {
+  /// Whether the text already says [value], up to what a unit change rounds.
+  bool _isTyped(double? value) {
+    final typed = _parse(_controller.text);
+    return typed == value ||
+        (typed != null &&
+            value != null &&
+            (typed - value).abs() <= value.abs() * 1e-12);
+  }
+
+  double? _parse(String text) {
     final value = widget.field.parse(text);
+    final max = widget.max;
+    return value != null && max != null && value > max ? null : value;
+  }
+
+  void _changed(String text) {
+    final value = _parse(text);
     setState(() => _invalid = value == null);
     if (value != null) widget.onChanged(value);
   }
 
   String get _range {
-    final DcaField(:min, :max, :exclusive) = widget.field;
+    final DcaField(:min, :exclusive) = widget.field;
+    final max = widget.max ?? widget.field.max;
     if (max != null) return 'Từ ${dcaInput(min)} đến ${dcaInput(max)}';
     return exclusive ? 'Phải lớn hơn 0' : 'Từ 0 trở lên';
   }

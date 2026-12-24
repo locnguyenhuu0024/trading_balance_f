@@ -153,7 +153,7 @@ class _LegendItem extends StatelessWidget {
         const SizedBox(width: AppTokens.space1),
         Flexible(
           child: Text(
-            '${series.name} ${dcaMoney(value)}',
+            '${series.name} ${dcaPrice(value)}',
             style: TextStyle(
               fontSize: 12,
               color: color,
@@ -236,7 +236,7 @@ class _Plot {
 /// The smallest 1, 2, 2.5 or 5 times a power of ten that reaches [highest] in
 /// five steps or fewer.
 double dcaAxisStep(double highest) {
-  final raw = math.max(highest, 0.01) / 5;
+  final raw = (highest > 0 ? highest : 0.01) / 5;
   final power = math.pow(10, (math.log(raw) / math.ln10).floor()).toDouble();
   return [
     1,
@@ -266,7 +266,8 @@ class _LinePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final highest = chart.series.expand((s) => s.values).fold(0.01, math.max);
+    final most = chart.series.expand((s) => s.values).fold(0.0, math.max);
+    final highest = most > 0 ? most : 0.01;
     final step = dcaAxisStep(highest);
     final steps = (highest / step - 1e-6).ceil();
     final top = step * steps;

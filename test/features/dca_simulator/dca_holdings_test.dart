@@ -276,6 +276,34 @@ void main() {
       expect(position.start, DateTime.utc(2027));
     });
 
+    DcaHolding? isolated(AccountSnapshot account) =>
+        dcaBinanceMarginHoldings(account, const {}, _now).firstOrNull?.$1;
+
+    test('an implausible liquidation price falls back to 1.05', () {
+      for (final text in ['0', '5', '80', 'x']) {
+        final position = isolated(dcaAccount(liquidation: text))!.position!;
+        expect(position.ratio, 1.05, reason: text);
+        expect(position.ruleSource, DcaRuleSource.usual);
+      }
+    });
+
+    test('nothing held, a missing figure and a missing debt', () {
+      expect(isolated(dcaAccount(row: false)), isNull);
+      expect(isolated(dcaAccount(base: '0')), isNull);
+      for (final account in [
+        dcaAccount(base: null),
+        dcaAccount(price: '0'),
+        dcaAccount(borrowed: 'x'),
+      ]) {
+        expect(isolated(account)!.reason, DcaUnusable.incomplete);
+      }
+      final free = isolated(
+        dcaAccount(borrowed: '0', interest: '0', quoteNet: '0'),
+      )!.position!;
+      expect(free.debt, 0);
+      expect(free.threshold, 0);
+    });
+
     test('cross: the rest of the account stays at today prices', () {
       final found = dcaBinanceMarginHoldings(
         dcaCrossAccount(),
@@ -404,6 +432,23 @@ void main() {
       final unusable = state().holdings.firstWhere((h) => h.reason != null);
       controller.select(unusable);
       expect(state().selectedId, state().holdings.first.id);
+    });
+
+    test('an unknown or partial entry is told apart', () async {
+      for (final (costs, average, coverage) in [
+        (DcaCosts(average: null), null, 1.0),
+        (DcaCosts(quantity: 8), 70.0, 0.8),
+      ]) {
+        final container = open(
+          DcaExchanges(hasOkx: false, account: dcaAccount),
+          costs: costs,
+        );
+        await settle(container);
+        final state = container.read(dcaHoldingsProvider);
+        expect(state.current!.entry, average);
+        expect(state.entries[state.selectedId]!.coverage, _near(coverage));
+        expect(state.loadingEntry, isFalse);
+      }
     });
 
     test('one failing part leaves the others', () async {

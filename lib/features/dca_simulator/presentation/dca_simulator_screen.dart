@@ -4,20 +4,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/exchange/exchange_models.dart';
 import '../../../core/navigation/navigation_content_frame.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/pnl_color.dart';
 import '../../../core/timezone/app_time_zone.dart';
 import '../../../core/widgets/app_motion.dart';
-import '../../../core/widgets/scope_bar.dart';
 import '../../connections/connections_screen.dart';
-import '../../connections/scope_picker.dart';
 import '../../portfolio/presentation/portfolio_screen.dart'
     show hideBalanceProvider;
+import '../data/dca_holdings.dart';
 import '../data/dca_position_source.dart';
 import '../domain/dca_calculator.dart';
 import '../domain/dca_models.dart';
 import '../domain/dca_scenarios.dart';
+import 'providers/dca_holdings_provider.dart';
 import 'providers/dca_simulator_provider.dart';
 import 'widgets/dca_format.dart';
 import 'widgets/dca_inputs.dart';
+import 'widgets/dca_picker.dart';
 import 'widgets/dca_results.dart';
 
 class DcaSimulatorScreen extends ConsumerStatefulWidget {
@@ -33,7 +35,7 @@ class _DcaSimulatorScreenState extends ConsumerState<DcaSimulatorScreen> {
   DcaScenario _selected = DcaScenario.a;
   int _resets = 0;
 
-  void _read() => ref.read(dcaPositionProvider.notifier).load();
+  void _read() => ref.read(dcaHoldingsProvider.notifier).load();
 
   Future<void> _reset() async {
     final confirmed = await showDialog<bool>(
@@ -41,7 +43,8 @@ class _DcaSimulatorScreenState extends ConsumerState<DcaSimulatorScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Về mặc định?'),
         content: const Text(
-          'Giá bạn đã nhập, tiền mỗi tháng và lãi suất sẽ trở về ban đầu.',
+          'Giá bạn đã nhập cho mọi coin, tiền mỗi tháng, lãi vay và funding '
+          'sẽ trở về ban đầu.',
         ),
         actions: [
           TextButton(
@@ -64,11 +67,9 @@ class _DcaSimulatorScreenState extends ConsumerState<DcaSimulatorScreen> {
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    final state = ref.watch(dcaPositionProvider);
+    final state = ref.watch(dcaHoldingsProvider);
     final terms = ref.watch(dcaTermsProvider);
     final hidden = ref.watch(hideBalanceProvider);
-    final position = state.current;
-
     return Scaffold(
       backgroundColor: palette.background,
       body: SafeArea(
@@ -89,31 +90,13 @@ class _DcaSimulatorScreenState extends ConsumerState<DcaSimulatorScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    const Flexible(
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        heightFactor: 1,
-                        child: ScopeBar(compact: true),
-                      ),
-                    ),
                   ],
                 ),
               ),
               Expanded(
-                child: state.problem != null
-                    ? _problem(state.problem!)
-                    : hidden
-                    ? _Notice(
-                        text: 'Số dư đang được ẩn nên mô phỏng không hiện số.',
-                        action: 'Hiện số dư',
-                        onAction: () =>
-                            ref.read(hideBalanceProvider.notifier).state =
-                                false,
-                      )
-                    : position == null || terms == null
-                    ? const AppSkeleton(caption: 'Đang đọc vị thế SOL…')
-                    : _content(state, position, terms, palette),
+                child:
+                    _missing(state, terms, hidden: hidden) ??
+                    _content(state, terms!, palette),
               ),
             ],
           ),
@@ -122,63 +105,92 @@ class _DcaSimulatorScreenState extends ConsumerState<DcaSimulatorScreen> {
     );
   }
 
-  Widget _problem(DcaPositionProblem problem) {
-    void choose() => showModalBottomSheet<void>(
-      context: context,
-      builder: (_) => const ScopePicker(),
+  /// What stands in place of the list and the simulation, if anything.
+  Widget? _missing(
+    DcaHoldingsState state,
+    DcaTerms? terms, {
+    required bool hidden,
+  }) {
+    if (!state.hasConnection) {
+      return _Notice(
+        text: 'Chưa có kết nối sàn nào. Hãy thêm OKX hoặc Binance.',
+        action: 'Thêm kết nối',
+        onAction: () => Navigator.of(context).push<void>(
+          MaterialPageRoute(builder: (_) => const ConnectionsScreen()),
+        ),
+      );
+    }
+    if (hidden) {
+      return _Notice(
+        text: 'Số dư đang được ẩn nên mô phỏng không hiện số.',
+        action: 'Hiện số dư',
+        onAction: () => ref.read(hideBalanceProvider.notifier).state = false,
+      );
+    }
+    final isWaiting = state.readAt == null && state.unread.isEmpty;
+    if (state.loading || isWaiting || terms == null) {
+      return const AppSkeleton(caption: 'Đang đọc các vị thế…');
+    }
+    if (state.holdings.isNotEmpty) return null;
+    if (state.unread.isEmpty) {
+      return _Notice(
+        text: 'Không có vị thế nào đang mở.',
+        action: 'Đọc lại',
+        onAction: _read,
+      );
+    }
+    final locked = state.unread
+        .where((unread) => unread.kind == ExchangeFailureKind.credential)
+        .firstOrNull;
+    return _Notice(
+      text: [
+        ...state.unread.map(dcaUnreadText),
+        if (state.readAt != null) 'Phần còn lại không có vị thế nào đang mở.',
+      ].join('\n'),
+      action: locked == null ? 'Thử lại' : 'Kiểm tra kết nối',
+      onAction: locked == null
+          ? _read
+          : () => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) => connectionForm(locked.exchange),
+              ),
+            ),
     );
-    void connect() => Navigator.of(context).push<void>(
-      MaterialPageRoute(builder: (_) => connectionForm(ExchangeId.binance)),
-    );
-    final (text, action, onAction) = switch (problem) {
-      DcaPositionProblem.notBinance => (
-        'Mô phỏng cần vị thế SOL/USDT Isolated Margin trên Binance.',
-        'Chọn kết nối',
-        choose,
-      ),
-      DcaPositionProblem.marginUnavailable => (
-        'Bản web không đọc được Margin. Hãy mở mô phỏng trên ứng dụng.',
-        'Thử lại',
-        _read,
-      ),
-      DcaPositionProblem.noPosition => (
-        'Không có vị thế SOL/USDT trong Isolated Margin.',
-        'Đọc lại',
-        _read,
-      ),
-      DcaPositionProblem.short => (
-        'Vị thế SOL/USDT đang là bán khống. Mô phỏng chỉ dùng cho vị thế mua.',
-        'Đọc lại',
-        _read,
-      ),
-      DcaPositionProblem.credential => (
-        'Cần kiểm tra lại kết nối Binance.',
-        'Kiểm tra kết nối',
-        connect,
-      ),
-      DcaPositionProblem.failed => (
-        'Không đọc được vị thế SOL/USDT.',
-        'Thử lại',
-        _read,
-      ),
-    };
-    return _Notice(text: text, action: action, onAction: onAction);
   }
 
-  Widget _content(
-    DcaPositionState state,
-    DcaPosition position,
-    DcaTerms terms,
-    AppPalette palette,
-  ) {
+  Widget _content(DcaHoldingsState state, DcaTerms terms, AppPalette palette) {
+    final controller = ref.read(dcaHoldingsProvider.notifier);
+    final picker = DcaPicker(
+      holdings: state.holdings,
+      unread: state.unread,
+      selectedId: state.selectedId,
+      onSelected: controller.select,
+    );
+    final holding = state.selected;
+    final position = state.current;
+    if (holding == null || position == null) {
+      return SingleChildScrollView(
+        padding: const EdgeInsets.all(AppTokens.space4),
+        child: Column(
+          children: [
+            picker,
+            OutlinedButton.icon(
+              key: const Key('dca-read'),
+              onPressed: _read,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Cập nhật vị thế'),
+            ),
+          ],
+        ),
+      );
+    }
+    final words = dcaWordsOf(holding);
     final inputs = position.inputs(terms);
     final dates = dcaDates(position.start);
+    final typed = terms.pricesOf(words.coin);
     final runs = <DcaRun>[
       for (final scenario in DcaScenario.values)
-        if (scenario.prices(
-              position.price,
-              terms.pricesOf('SOL')[scenario] ?? const {},
-            )
+        if (scenario.prices(position.price, typed[scenario] ?? const {})
             case final prices)
           (
             scenario: scenario,
@@ -188,13 +200,26 @@ class _DcaSimulatorScreenState extends ConsumerState<DcaSimulatorScreen> {
     ];
     final results = Column(
       children: [
-        _PositionCard(state: state, position: position, onRead: _read),
+        picker,
+        _PositionCard(
+          state: state,
+          holding: holding,
+          position: position,
+          onRead: _read,
+        ),
         DcaComparison(
+          words: words,
           runs: runs,
           selected: _selected,
           onSelected: (scenario) => setState(() => _selected = scenario),
         ),
-        DcaDetails(runs: runs, selected: _selected, dates: dates),
+        DcaDetails(
+          words: words,
+          price: position.price,
+          runs: runs,
+          selected: _selected,
+          dates: dates,
+        ),
       ],
     );
     final form = DcaCard(
@@ -204,17 +229,23 @@ class _DcaSimulatorScreenState extends ConsumerState<DcaSimulatorScreen> {
         children: [
           const DcaHeading('Thay đổi giả định'),
           DcaInputsPanel(
-            revision: (state.readAt, _resets),
+            revision: (state.readAt, _resets, holding.id),
+            words: words,
+            showsCollateral:
+                holding.isShort ||
+                holding.product.isCross ||
+                state.live!.otherAssets != 0 ||
+                position.isCollateralAssumed,
             position: position,
             terms: terms,
             scenario: _selected,
             dates: dates,
             prices: runs.firstWhere((r) => r.scenario == _selected).prices,
-            onPosition: ref.read(dcaPositionProvider.notifier).edit,
+            onPosition: controller.edit,
             onTerms: ref.read(dcaTermsProvider.notifier).update,
             onPrice: (month, price) => ref
                 .read(dcaTermsProvider.notifier)
-                .setPrice(_selected, month, price),
+                .setPrice(words.coin, _selected, month, price),
             onReset: _reset,
           ),
         ],
@@ -222,8 +253,8 @@ class _DcaSimulatorScreenState extends ConsumerState<DcaSimulatorScreen> {
     );
     final note = Text(
       'Giá là giả định, không phải dự báo. Mô phỏng chưa tính biến động trong '
-      'tháng và phí giao dịch; ngưỡng thanh lý của Binance cũng có thể đổi khi '
-      'nợ tăng. Vị thế thật có thể bị thanh lý sớm hơn.',
+      'tháng và phí giao dịch; sàn cũng có thể đòi ký quỹ cao hơn khi vị thế '
+      'lớn lên. Vị thế thật có thể bị thanh lý sớm hơn.',
       style: TextStyle(color: palette.muted, fontSize: 12),
     );
     return LayoutBuilder(
@@ -288,64 +319,109 @@ class _Notice extends StatelessWidget {
 class _PositionCard extends ConsumerWidget {
   const _PositionCard({
     required this.state,
+    required this.holding,
     required this.position,
     required this.onRead,
   });
 
-  final DcaPositionState state;
+  final DcaHoldingsState state;
+  final DcaHolding holding;
   final DcaPosition position;
   final VoidCallback onRead;
+
+  /// The liquidation rule in use and where it comes from.
+  String _rule(DcaWords words, String exchange) {
+    final live = state.live!;
+    final isTyped =
+        position.ratio != live.ratio ||
+        position.maintenance != live.maintenance;
+    final source = isTyped
+        ? 'bạn nhập'
+        : switch (position.ruleSource) {
+            DcaRuleSource.liquidation => 'theo giá thanh lý của $exchange',
+            DcaRuleSource.maintenance => 'theo ký quỹ duy trì của $exchange',
+            DcaRuleSource.usual
+                when holding.exchange == ExchangeId.binance &&
+                    holding.product == DcaProduct.crossMargin =>
+              'mức chung của Cross Margin',
+            DcaRuleSource.usual =>
+              'mặc định, vì $exchange chưa cho giá thanh lý',
+          };
+    return words.isContract
+        ? 'Ký quỹ duy trì ${dcaPercent(position.maintenance * 100)} ($source).'
+        : 'Tỷ lệ thanh lý ${dcaInput(position.ratio)} ($source).';
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = AppPalette.of(context);
+    final words = dcaWordsOf(holding);
+    final DcaWords(:coin, :quote, :isContract, :isShort) = words;
+    final exchange = dcaExchangeName(holding.exchange);
     final readAt = AppTimeZone.formatEpochMilliseconds(
       ref.watch(appTimeZoneProvider),
       state.readAt!.millisecondsSinceEpoch,
       pattern: 'HH:mm dd/MM/yyyy',
     );
-    final threshold = position.ratio * position.debt / position.quantity;
-    final entry = state.entry;
-    final ratioSource = position.ratio != state.live!.ratio
-        ? 'bạn nhập'
-        : position.ruleSource == DcaRuleSource.liquidation
-        ? 'theo Binance'
-        : 'mặc định, vì Binance chưa cho giá thanh lý';
+    final entry = state.entries[holding.id];
+    final entryName = words.entry.toLowerCase();
     final notes = [
       if (state.isEdited)
         'Bạn đã sửa vị thế; bấm "Cập nhật vị thế" để lấy lại số thật.',
-      'Tỷ lệ thanh lý ${dcaInput(position.ratio)} ($ratioSource).',
+      _rule(words, exchange),
+      if (holding.product.isCross)
+        'Vị thế Cross: phần còn lại của tài khoản được giữ ở giá hôm nay. '
+            'Vốn và tài sản ròng tính cả phần đang bảo vệ vị thế.',
+      if (position.isCollateralAssumed)
+        '$exchange chưa cho giá thanh lý, nên mô phỏng dùng ký quỹ của vị thế '
+            'làm phần bảo vệ. Bạn có thể sửa ở phần giả định.',
+      if (isContract && isShort)
+        'Không tính khoản funding bạn có thể nhận khi bán khống.',
       if (state.loadingEntry)
-        'Đang tính giá vốn từ lịch sử lệnh…'
+        'Đang tính $entryName từ lịch sử lệnh…'
       else if (position.entry == null)
-        'Chưa tính được giá vốn. Hãy nhập giá vốn để có lãi/lỗ và ROI.'
+        'Chưa tính được $entryName. Hãy nhập $entryName để có lãi/lỗ và ROI.'
       else if (position.entry == state.live!.entry && entry != null) ...[
         if (entry.coverage < 0.995)
-          'Giá vốn mới tính trên ${dcaPercent(entry.coverage * 100)} số SOL.',
-        if (entry.stale) 'Giá vốn có thể chưa gồm các lệnh mới nhất.',
+          '${words.entry} mới tính trên ${dcaPercent(entry.coverage * 100)} '
+              'số $coin.',
+        if (entry.stale) '${words.entry} có thể chưa gồm các lệnh mới nhất.',
       ],
       if (position.freeQuote > position.debt * 0.01)
-        'Cặp còn ${dcaMoney(position.freeQuote)} USDT chưa dùng, '
+        'Cặp còn ${dcaMoney(position.freeQuote)} $quote chưa dùng, '
             'không tính vào mô phỏng.',
     ];
+    final owed =
+        position.debt + (isShort ? position.quantity * position.price : 0);
     return DcaCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           DcaHeading(
-            state.isEdited ? 'Vị thế SOL (đã sửa)' : 'Vị thế SOL hiện tại',
+            'Vị thế ${holding.pair} · ${words.side}'
+            '${state.isEdited ? ' (đã sửa)' : ''}',
           ),
           Text(
-            'Đọc từ Binance lúc $readAt',
+            'Đọc từ $exchange lúc $readAt',
             style: TextStyle(color: palette.muted, fontSize: 12),
           ),
           const SizedBox(height: AppTokens.space3),
           DcaFigures([
-            ('Số SOL', dcaQuantity(position.quantity), null),
-            ('Giá hiện tại', dcaMoney(position.price), null),
-            ('Giá vốn', dcaMoney(position.entry), null),
-            ('Nợ gồm lãi vay', '${dcaMoney(position.debt)} USDT', null),
-            ('Ngưỡng thanh lý', dcaMoney(threshold), null),
+            ('Số $coin', dcaQuantity(position.quantity), null),
+            ('Giá hiện tại', dcaPrice(position.price), null),
+            (words.entry, dcaPrice(position.entry), null),
+            (
+              'Lãi/lỗ hiện tại',
+              position.profit == null
+                  ? dcaUnknown
+                  : '${dcaSigned(position.profit)} $quote',
+              resolvePnlColor(position.profit, palette),
+            ),
+            if (isContract)
+              ('Ký quỹ', '${dcaMoney(position.otherAssets)} $quote', null)
+            else
+              ('Nợ gồm lãi vay', '${dcaMoney(owed)} $quote', null),
+            ('Ngưỡng thanh lý', dcaThreshold(position.threshold), null),
           ]),
           const SizedBox(height: AppTokens.space3),
           for (final note in notes)

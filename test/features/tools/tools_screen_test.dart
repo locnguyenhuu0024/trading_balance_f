@@ -68,7 +68,7 @@ void main() {
     expect(find.text('BMAG'), findsOneWidget);
     expect(find.text('Hỗ trợ / kháng cự'), findsOneWidget);
     expect(find.text('Mô phỏng DCA'), findsOneWidget);
-    expect(find.text('Tích lũy SOL x2 từ vị thế hiện tại'), findsOneWidget);
+    expect(find.text('Thử 5 kịch bản giá với vị thế đang có'), findsOneWidget);
     expect(find.text('Sàn & tài khoản'), findsOneWidget);
     expect(find.text('Cài đặt'), findsOneWidget);
 

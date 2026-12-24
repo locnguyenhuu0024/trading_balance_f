@@ -5,26 +5,66 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:trading_balance_f/core/exchange/exchange_models.dart';
-import 'package:trading_balance_f/core/exchange/exchange_scope.dart';
-import 'package:trading_balance_f/core/security/secure_storage_helper.dart';
 import 'package:trading_balance_f/core/theme/app_theme.dart';
 import 'package:trading_balance_f/core/theme/pnl_color.dart';
+import 'package:trading_balance_f/exchanges/binance/binance_private_client.dart';
 import 'package:trading_balance_f/features/dca_simulator/presentation/dca_simulator_screen.dart';
 import 'package:trading_balance_f/features/dca_simulator/presentation/widgets/dca_charts.dart';
 import 'package:trading_balance_f/features/portfolio/presentation/portfolio_screen.dart'
     show hideBalanceProvider;
-import 'package:trading_balance_f/main.dart' show WebStorageHelper;
 
+import 'dca_exchange_fixtures.dart';
 import 'dca_fixtures.dart';
+
+/// Binance with the made-up SOL position only.
+DcaExchanges sol([FutureOr<AccountSnapshot> Function()? account]) =>
+    DcaExchanges(hasOkx: false, account: account ?? dcaAccount);
+
+const _locked = BinancePrivateException(
+  ExchangeFailure(ExchangeFailureKind.credential),
+);
+
+/// OKX and Binance with usable and unusable positions, long and short.
+DcaExchanges both() => DcaExchanges(
+  account: dcaAccount,
+  futures: [
+    ExchangePosition(
+      key: const InstrumentKey(
+        exchange: ExchangeId.binance,
+        product: 'SWAP',
+        nativeId: 'ETHUSDT',
+      ),
+      productLabel: 'SWAP',
+      side: 'SHORT',
+      size: '-2',
+      entry: '2500',
+      mark: '2400',
+      liquidation: '2736.31840796',
+      marginMode: 'isolated',
+      notional: '-4800',
+      native: dcaBinanceFuture(amount: '-2'),
+    ),
+  ],
+  okxRows: [
+    dcaOkxSwap(id: 'ETH-USD-SWAP', mode: 'cross'),
+    dcaOkxSwap(),
+    dcaOkxMargin(mode: 'cross', liqPx: '1900'),
+    dcaOkxSwap(id: 'BAD-USDT-SWAP'),
+  ],
+);
+
+String _readAt(WidgetTester tester) => tester
+    .widget<Text>(find.textContaining('Đọc từ '))
+    .data!
+    .split(' lúc ')
+    .last;
 
 void main() {
   Future<void> open(
     WidgetTester tester, {
-    DcaAccountAdapter? adapter,
+    DcaExchanges? exchanges,
     DcaCosts? costs,
-    String connection = 'binance',
     bool hidden = false,
     Size size = const Size(1280, 900),
     double textScale = 1,
@@ -32,8 +72,6 @@ void main() {
     bool settle = true,
   }) async {
     var reads = 0;
-    SharedPreferences.setMockInitialValues({});
-    final preferences = await SharedPreferences.getInstance();
     tester.view
       ..devicePixelRatio = 1
       ..physicalSize = size;
@@ -41,14 +79,9 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          ...dcaOverrides(
-            adapter ?? DcaAccountAdapter(dcaAccount),
+          ...(exchanges ?? sol()).overrides(
             costs: costs,
-            connection: connection,
             clock: () => DateTime.utc(2027, 1, 1, 9, 30, reads++),
-          ),
-          secureStorageProvider.overrideWithValue(
-            WebStorageHelper(preferences),
           ),
           hideBalanceProvider.overrideWith((ref) => hidden),
         ],
@@ -112,12 +145,15 @@ void main() {
   }
 
   testWidgets('reads at once and compares the five paths', (tester) async {
-    final adapter = DcaAccountAdapter(dcaAccount);
-    await open(tester, adapter: adapter);
-    expect(adapter.accountReads, 1);
-    expect(find.text('Vị thế SOL hiện tại'), findsOneWidget);
+    final exchanges = sol();
+    await open(tester, exchanges: exchanges);
+    expect(exchanges.accountReads, 1);
+    expect(find.text('Vị thế SOL/USDT · Mua'), findsOneWidget);
     expect(find.textContaining('Đọc từ Binance lúc'), findsOneWidget);
-    expect(find.textContaining('theo Binance'), findsOneWidget);
+    expect(
+      find.textContaining('(theo giá thanh lý của Binance)'),
+      findsOneWidget,
+    );
     for (final text in [
       'Lãi/lỗ +6,456.60',
       'ROI +230.59%',
@@ -135,65 +171,195 @@ void main() {
 
     await tester.tap(find.byKey(const Key('dca-read')));
     await tester.pumpAndSettle();
-    expect(adapter.accountReads, 2);
+    expect(exchanges.accountReads, 2);
   });
 
   testWidgets('no figures while the account is read', (tester) async {
     final reply = Completer<AccountSnapshot>();
-    await open(
-      tester,
-      adapter: DcaAccountAdapter(() => reply.future),
-      settle: false,
-    );
+    await open(tester, exchanges: sol(() => reply.future), settle: false);
     await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('Đang đọc vị thế SOL…'), findsOneWidget);
+    expect(find.text('Đang đọc các vị thế…'), findsOneWidget);
     expect(find.textContaining('Tài sản ròng'), findsNothing);
     reply.complete(dcaAccount());
     await tester.pumpAndSettle();
     expect(inRow('a', 'Tài sản ròng 9,256.60'), findsOneWidget);
   });
 
-  testWidgets('each missing position gives its reason and no figure', (
+  testWidgets('without a position there is a reason and no figure', (
     tester,
   ) async {
-    for (final (account, connection, failure, reason, action) in [
-      (dcaAccount(), defaultConnectionId, null, 'trên Binance', 'Chọn kết nối'),
+    for (final (exchanges, reason, action) in [
       (
-        dcaAccount(row: false, wallet: null),
-        'binance',
-        null,
-        'Bản web không đọc được Margin',
+        DcaExchanges(hasOkx: false, hasBinance: false),
+        'Chưa có kết nối sàn nào',
+        'Thêm kết nối',
+      ),
+      (sol(() => dcaAccount(row: false)), 'Không có vị thế', 'Đọc lại'),
+      (
+        sol(() => throw StateError('down')),
+        'Không đọc được Binance Margin.\nPhần còn lại không có vị thế',
         'Thử lại',
       ),
-      (dcaAccount(row: false), 'binance', null, 'Không có vị thế', 'Đọc lại'),
-      (dcaAccount(base: '-3'), 'binance', null, 'bán khống', 'Đọc lại'),
       (
-        null,
-        'binance',
-        ExchangeFailureKind.credential,
-        'kiểm tra lại kết nối',
+        sol(() => throw _locked),
+        'Cần kiểm tra lại kết nối Binance',
         'Kiểm tra kết nối',
       ),
       (
-        null,
-        'binance',
-        ExchangeFailureKind.other,
-        'Không đọc được vị thế',
+        sol(() => dcaAccount(row: false, wallet: null)),
+        'Bản web này không đọc được Binance Margin',
         'Thử lại',
       ),
     ]) {
       await tester.pumpWidget(const SizedBox.shrink());
-      await open(
-        tester,
-        connection: connection,
-        adapter: DcaAccountAdapter(() => account ?? (throw StateError('down')))
-          ..failure = failure ?? ExchangeFailureKind.other,
-      );
+      await open(tester, exchanges: exchanges);
       expect(find.textContaining(reason), findsOneWidget, reason: reason);
       expect(find.widgetWithText(OutlinedButton, action), findsOneWidget);
       expect(find.textContaining('Tài sản ròng'), findsNothing);
       expect(find.byType(DcaLineChart), findsNothing);
     }
+  });
+
+  testWidgets('another position changes figures, words and prices', (
+    tester,
+  ) async {
+    final exchanges = both();
+    await open(tester, exchanges: exchanges);
+    expect(find.text('OKX · 4 vị thế'), findsOneWidget);
+    expect(find.text('Binance · 2 vị thế'), findsOneWidget);
+    // The largest one first.
+    expect(find.text('Vị thế ETH/USDT · Mua'), findsOneWidget);
+    expect(find.text('Đọc từ OKX lúc ${_readAt(tester)}'), findsOneWidget);
+    expect(find.text('ETH đang mua'), findsNothing);
+    expect(find.textContaining('Thanh lý T2/2027'), findsWidgets);
+    await choose(tester, 'b');
+    expect(find.text('ETH đang mua'), findsOneWidget);
+    expect(find.text('Phí funding'), findsNWidgets(2));
+    expect(find.text('Nợ'), findsNothing);
+    String rate() =>
+        tester.widget<TextField>(field('dca-rate')).controller!.text;
+    expect(rate(), '10.95');
+    await type(tester, field('dca-rate'), '20');
+    await type(tester, price('b', 11), '9000');
+
+    Future<void> pick(String pair, String part) async {
+      final row = find.ancestor(
+        of: find.text(part),
+        matching: find.byType(InkWell),
+      );
+      await tester.ensureVisible(row.first);
+      await tester.tap(row.first);
+      await tester.pumpAndSettle();
+      expect(find.text('Vị thế $pair'), findsOneWidget);
+    }
+
+    await pick('ETH/USDT · Bán khống', 'ETH/USDT · Bán khống');
+    expect(rate(), '0');
+    expect(find.textContaining('bán khống thêm bằng tổng'), findsOneWidget);
+    expect(find.text('Đòn bẩy thêm (USDT)'), findsOneWidget);
+    // Typed prices belong to the coin, not to the position.
+    expect(find.text('Bạn nhập'), findsOneWidget);
+    await choose(tester, 'e');
+    expect(find.text('ETH bán khống'), findsOneWidget);
+    expect(inRow('e', 'Tài sản ròng 8,576.36'), findsOneWidget);
+    expect(find.textContaining('Thanh lý'), findsWidgets);
+
+    await pick('SOL/USDT · Mua', 'SOL/USDT · Mua');
+    expect(rate(), '10');
+    expect(find.text('Vay thêm (USDT)'), findsOneWidget);
+    expect(find.text('Bạn nhập'), findsNothing);
+    expect(inRow('a', 'Tài sản ròng 9,256.60'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('dca-read')));
+    await tester.tap(find.byKey(const Key('dca-read')));
+    await tester.pumpAndSettle();
+    expect(find.text('Vị thế SOL/USDT · Mua'), findsOneWidget);
+  });
+
+  testWidgets('an unusable position says why and cannot be chosen', (
+    tester,
+  ) async {
+    await open(tester, exchanges: both());
+    for (final reason in ['ký quỹ bằng coin', 'không khớp với giá trị']) {
+      final text = find.textContaining(reason);
+      expect(text, findsOneWidget);
+      await tester.ensureVisible(text);
+      await tester.tap(text);
+      await tester.pumpAndSettle();
+      expect(find.text('Vị thế ETH/USDT · Mua'), findsOneWidget);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+    await open(
+      tester,
+      exchanges: DcaExchanges(
+        hasBinance: false,
+        okxRows: [dcaOkxSwap(id: 'ETH-USD-SWAP')],
+      ),
+    );
+    expect(find.textContaining('ký quỹ bằng coin'), findsOneWidget);
+    expect(find.byKey(const Key('dca-read')), findsOneWidget);
+    expect(find.byType(DcaLineChart), findsNothing);
+  });
+
+  testWidgets('one failing exchange is named beside the other', (tester) async {
+    await open(
+      tester,
+      exchanges: DcaExchanges(okxFails: true, account: dcaAccount),
+    );
+    expect(find.text('Không đọc được vị thế OKX.'), findsOneWidget);
+    expect(inRow('a', 'Tài sản ròng 9,256.60'), findsOneWidget);
+  });
+
+  testWidgets('a long list opens on demand', (tester) async {
+    await open(
+      tester,
+      exchanges: DcaExchanges(
+        hasBinance: false,
+        okxRows: [for (var i = 1; i <= 7; i++) dcaOkxSwap()..['posId'] = '$i'],
+      ),
+    );
+    expect(find.text('ETH/USDT · Mua'), findsNWidgets(4));
+    await tester.tap(find.text('Xem tất cả 7 vị thế'));
+    await tester.pumpAndSettle();
+    expect(find.text('ETH/USDT · Mua'), findsNWidgets(7));
+  });
+
+  testWidgets('a cross position names its simplification', (tester) async {
+    await open(
+      tester,
+      exchanges: DcaExchanges(
+        hasBinance: false,
+        okxRows: [dcaOkxSwap(mode: 'cross', margin: '', liqPx: '')],
+      ),
+    );
+    expect(find.textContaining('Vị thế Cross:'), findsOneWidget);
+    expect(find.textContaining('dùng ký quỹ của vị thế'), findsOneWidget);
+    await type(tester, field('dca-collateral'), '9000');
+    expect(find.text('Vị thế ETH/USDT · Mua (đã sửa)'), findsOneWidget);
+    await type(tester, field('dca-maintenance'), '60');
+    expect(find.text('Từ 0 đến 50'), findsOneWidget);
+  });
+
+  testWidgets('cheap coins show digits that matter', (tester) async {
+    await open(
+      tester,
+      exchanges: sol(
+        () => dcaAccount(
+          base: '1000000',
+          borrowed: '5',
+          interest: '0',
+          quoteNet: '-5',
+          price: '0.00001234',
+          liquidation: '0.00000525',
+        ),
+      ),
+      costs: DcaCosts(average: 0.00001, quantity: 1000000),
+    );
+    expect(find.text('0.00001234'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(price('a', 0)).controller!.text,
+      '0.000011706',
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('a liquidated path shows the touch and no net assets', (
@@ -237,6 +403,8 @@ void main() {
       expect(color(inRow('a', 'ROI +230.59%')), up);
       expect(color(inRow('c', 'Lãi/lỗ -211.71')), down);
       expect(color(inRow('c', 'ROI -7.56%')), down);
+      expect(color(find.text('-122.20 USDT')), down);
+      expect(color(find.text('Lãi/lỗ -122.20')), down);
       final table = find.byType(DataTable);
       Finder cell(String text) =>
           find.descendant(of: table, matching: find.text(text));
@@ -252,10 +420,7 @@ void main() {
     tester,
   ) async {
     var live = '57.98';
-    await open(
-      tester,
-      adapter: DcaAccountAdapter(() => dcaAccount(price: live)),
-    );
+    await open(tester, exchanges: sol(() => dcaAccount(price: live)));
     await type(tester, price('a', 11), '100');
     expect(inRow('a', 'Tài sản ròng 9,256.60'), findsNothing);
     expect(find.text('Bạn nhập'), findsOneWidget);
@@ -299,8 +464,8 @@ void main() {
   ) async {
     await open(tester);
     await type(tester, field('dca-ratio'), '1,1');
-    expect(find.text('Vị thế SOL (đã sửa)'), findsOneWidget);
-    expect(find.textContaining('bạn nhập'), findsOneWidget);
+    expect(find.text('Vị thế SOL/USDT · Mua (đã sửa)'), findsOneWidget);
+    expect(find.textContaining('(bạn nhập)'), findsOneWidget);
     expect(find.textContaining('Thanh lý T8/2027'), findsOneWidget);
     await type(tester, field('dca-ratio'), '3');
     expect(find.text('Từ 1 đến 2'), findsOneWidget);
@@ -308,7 +473,7 @@ void main() {
     await tester.ensureVisible(find.byKey(const Key('dca-read')));
     await tester.tap(find.byKey(const Key('dca-read')));
     await tester.pumpAndSettle();
-    expect(find.text('Vị thế SOL hiện tại'), findsOneWidget);
+    expect(find.text('Vị thế SOL/USDT · Mua'), findsOneWidget);
     expect(find.textContaining('Thanh lý T9/2027'), findsOneWidget);
   });
 
@@ -328,9 +493,7 @@ void main() {
     await open(
       tester,
       costs: DcaCosts(quantity: 8),
-      adapter: DcaAccountAdapter(
-        () => dcaAccount(quoteNet: '-252', liquidation: '0'),
-      ),
+      exchanges: sol(() => dcaAccount(quoteNet: '-252', liquidation: '0')),
     );
     expect(find.textContaining('trên 80.00% số SOL'), findsOneWidget);
     expect(find.textContaining('Cặp còn 50.00 USDT'), findsOneWidget);
@@ -339,7 +502,7 @@ void main() {
 
   testWidgets('hidden balances leave no amount', (tester) async {
     final handle = tester.ensureSemantics();
-    await open(tester, hidden: true);
+    await open(tester, hidden: true, exchanges: both());
     expect(spoken(tester).where((s) => s.contains(RegExp(r'\d'))), isEmpty);
     expect(
       tester
@@ -348,9 +511,10 @@ void main() {
       isEmpty,
     );
     expect(find.byType(TextField), findsNothing);
+    expect(find.textContaining('ETH'), findsNothing);
     await tester.tap(find.text('Hiện số dư'));
     await tester.pumpAndSettle();
-    expect(inRow('a', 'Tài sản ròng 9,256.60'), findsOneWidget);
+    expect(find.text('Vị thế ETH/USDT · Mua'), findsOneWidget);
     handle.dispose();
   });
 
@@ -408,7 +572,13 @@ void main() {
       testWidgets(
         'fits ${size.width.toInt()} at ${scale}x in ${theme.brightness.name}',
         (tester) async {
-          await open(tester, size: size, textScale: scale, theme: theme);
+          await open(
+            tester,
+            size: size,
+            textScale: scale,
+            theme: theme,
+            exchanges: both(),
+          );
           for (final scenario in ['b', 'd', 'e']) {
             await choose(tester, scenario);
             expect(tester.takeException(), isNull);
