@@ -139,6 +139,8 @@ class _MarketScreenState extends ConsumerState<MarketScreen> {
                 padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
                 child: Row(
                   children: [
+                    if (ModalRoute.canPopOf(context) ?? false)
+                      const BackButton(),
                     const Expanded(
                       child: Text(
                         'Thị trường',

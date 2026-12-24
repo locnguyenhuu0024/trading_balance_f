@@ -10,6 +10,7 @@ import 'package:local_auth/local_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/navigation/main_navigation_shell.dart';
+import 'core/navigation/screen_layout.dart';
 import 'core/exchange/exchange_scope.dart';
 import 'core/exchange/exchange_registry.dart';
 import 'core/security/secure_storage_helper.dart';
@@ -51,6 +52,7 @@ class AppStartupData {
     this.avatarMotionLevel = AvatarMotionLevel.moderate,
     this.avatarScalePercent = AvatarScale.defaultPercent,
     this.selectedConnectionId = defaultConnectionId,
+    this.screenLayout = const ScreenLayout(),
   });
 
   final SecureStorageHelper secureStorage;
@@ -70,6 +72,7 @@ class AppStartupData {
   final AvatarMotionLevel avatarMotionLevel;
   final int avatarScalePercent;
   final String selectedConnectionId;
+  final ScreenLayout screenLayout;
 }
 
 Future<AppStartupData> initializeAppStartup({
@@ -201,6 +204,13 @@ Future<AppStartupData> initializeAppStartup({
     selectedConnectionId = defaultConnectionId;
   }
 
+  var screenLayout = const ScreenLayout();
+  try {
+    screenLayout = ScreenLayout.decode(await helper.getScreenLayoutJson());
+  } catch (_) {
+    debugPrint('Screen layout restoration failed; using the default.');
+  }
+
   final initialThemeMode = themeModeStr == 'dark'
       ? ThemeMode.dark
       : (themeModeStr == 'light' ? ThemeMode.light : ThemeMode.system);
@@ -224,6 +234,7 @@ Future<AppStartupData> initializeAppStartup({
     avatarMotionLevel: avatarMotionLevel,
     avatarScalePercent: avatarScalePercent,
     selectedConnectionId: selectedConnectionId,
+    screenLayout: screenLayout,
   );
 }
 
@@ -251,6 +262,7 @@ Widget buildInitializedApp(AppStartupData startup, {Widget? home}) {
             ? startup.selectedConnectionId
             : defaultConnectionId,
       ),
+      initialScreenLayoutProvider.overrideWithValue(startup.screenLayout),
       hideBalanceProvider.overrideWith((ref) => startup.hideBalanceDefault),
       themeModeProvider.overrideWith((ref) => startup.themeMode),
       currencyProvider.overrideWith((ref) => startup.currency),
@@ -662,6 +674,17 @@ class WebStorageHelper extends SecureStorageHelper {
   Future<void> saveDcaSimulationJson(String json) async {
     if (!await _prefs.setString('DCA_SIMULATION', json)) {
       throw StateError('Unable to save the DCA terms on the web.');
+    }
+  }
+
+  @override
+  Future<String?> getScreenLayoutJson() async =>
+      _prefs.getString('SCREEN_LAYOUT');
+
+  @override
+  Future<void> saveScreenLayoutJson(String json) async {
+    if (!await _prefs.setString('SCREEN_LAYOUT', json)) {
+      throw StateError('Unable to save the screen layout on the web.');
     }
   }
 

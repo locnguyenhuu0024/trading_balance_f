@@ -250,6 +250,7 @@ class _PortfolioScreenState extends ConsumerState<PortfolioScreen> {
 
     final palette = AppPalette.of(context);
     final bgColor = palette.background;
+    final isPage = ModalRoute.canPopOf(context) ?? false;
 
     return Scaffold(
       backgroundColor: bgColor,
@@ -260,9 +261,13 @@ class _PortfolioScreenState extends ConsumerState<PortfolioScreen> {
               Column(
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+                    // As a page the back button needs room at 320 px.
+                    padding: isPage
+                        ? const EdgeInsets.fromLTRB(8, 8, 16, 0)
+                        : const EdgeInsets.fromLTRB(24, 8, 24, 0),
                     child: Row(
                       children: [
+                        if (isPage) const BackButton(),
                         const Expanded(
                           child: Text(
                             'Tài sản',

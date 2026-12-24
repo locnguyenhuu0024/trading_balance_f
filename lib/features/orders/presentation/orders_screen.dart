@@ -279,6 +279,8 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                     padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
                     child: Row(
                       children: [
+                        if (ModalRoute.canPopOf(context) ?? false)
+                          const BackButton(),
                         const Expanded(
                           child: Text(
                             'Lệnh',

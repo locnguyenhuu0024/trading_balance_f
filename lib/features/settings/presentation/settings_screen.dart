@@ -691,7 +691,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   children: [
                     Row(
                       children: [
-                        if (Navigator.of(context).canPop()) const BackButton(),
+                        if (ModalRoute.canPopOf(context) ?? false)
+                          const BackButton(),
                         const Expanded(
                           child: Text(
                             'Cài đặt',

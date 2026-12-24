@@ -102,7 +102,7 @@ class TradingNavigationBar extends StatelessWidget {
                                         const SizedBox(height: 4),
                                         ExcludeSemantics(
                                           child: Text(
-                                            destinations[index].label,
+                                            destinations[index].barLabel,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(

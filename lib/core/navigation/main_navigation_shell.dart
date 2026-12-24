@@ -1,21 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../features/fractal_tracker/presentation/fractal_screen.dart';
-import '../../features/market/presentation/market_screen.dart';
-import '../../features/orders/presentation/orders_screen.dart';
-import '../../features/portfolio/presentation/portfolio_screen.dart';
-import '../../features/settings/presentation/settings_screen.dart';
-import '../../features/support_resistance/presentation/support_resistance_screen.dart';
-import '../../features/strategy/presentation/strategy_screen.dart';
+import '../../features/portfolio/presentation/portfolio_screen.dart'
+    show isDarkModeProvider;
 import '../../features/tools/tools_screen.dart';
 import '../backend_features.dart';
 import '../exchange/exchange_scope.dart';
 import '../../features/connections/scope_switch_gate.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_page_transition.dart';
+import 'app_screens.dart';
 import 'navigation_destination_data.dart';
 import 'navigation_presentation_host.dart';
+import 'screen_layout.dart';
 
 typedef NavigationDestinationBodyBuilder =
     Widget Function(BuildContext context, int index);
@@ -31,11 +28,12 @@ class MainNavigationShell extends ConsumerStatefulWidget {
 }
 
 class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
-  int _selectedIndex = 0;
+  /// Null selects the first tab.
+  String? _selectedId;
 
   Widget _buildSelectedScreen(
     BuildContext context,
-    int selectedIndex,
+    String selectedId,
     int selectedVisibleIndex,
   ) {
     final destinationBuilder = widget.destinationBuilder;
@@ -43,16 +41,9 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
       return destinationBuilder(context, selectedVisibleIndex);
     }
 
-    return switch (selectedIndex) {
-      1 => const FractalScreen(),
-      2 => const OrdersScreen(),
-      3 => const MarketScreen(),
-      4 => const SettingsScreen(),
-      6 => const SupportResistanceScreen(),
-      7 => const StrategyScreen(),
-      8 => const ToolsScreen(),
-      _ => const PortfolioScreen(),
-    };
+    return selectedId == navigationToolsId
+        ? const ToolsScreen()
+        : buildAppScreen(selectedId);
   }
 
   @override
@@ -60,23 +51,19 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
     ref.listen<int>(switchEpochProvider, (previous, next) {
       if (previous == next) return;
       Navigator.of(context).popUntil((route) => route.isFirst);
-      if (_selectedIndex != 0) setState(() => _selectedIndex = 0);
+      setState(() => _selectedId = null);
     });
     final scope = ref.watch(exchangeScopeProvider);
     final backendFeaturesEnabled = ref.watch(backendFeaturesEnabledProvider);
-    final destinations = navigationItemsForBackendFeatures(
-      backendFeaturesEnabled,
-    );
+    final destinations = ref
+        .watch(screenLayoutProvider)
+        .barItems(backendFeatures: backendFeaturesEnabled);
     final isDark = ref.watch(isDarkModeProvider);
-    final selectedDestinationIndex = destinations.indexWhere(
-      (destination) => destination.screenIndex == _selectedIndex,
-    );
-    final selectedScreenIndex = selectedDestinationIndex < 0
-        ? destinations.first.screenIndex
-        : _selectedIndex;
-    final selectedVisibleIndex = destinations.indexWhere(
-      (destination) => destination.screenIndex == selectedScreenIndex,
-    );
+    // Keep the open tab when others move around it; without it, use the first.
+    final openIndex = destinations.indexWhere((item) => item.id == _selectedId);
+    final selectedVisibleIndex = openIndex < 0 ? 0 : openIndex;
+    final selected = destinations[selectedVisibleIndex];
+    _selectedId = selected.id;
 
     return Material(
       color: AppPalette.forBrightness(isDark).background,
@@ -86,22 +73,20 @@ class _MainNavigationShellState extends ConsumerState<MainNavigationShell> {
         isDark: isDark,
         onDestinationSelected: (index) {
           if (index >= 0 && index < destinations.length) {
-            final screenIndex = destinations[index].screenIndex;
-            if (screenIndex != _selectedIndex) {
-              setState(() => _selectedIndex = screenIndex);
-            }
+            final id = destinations[index].id;
+            if (id != _selectedId) setState(() => _selectedId = id);
           }
         },
         child: AppDestinationTransition(
-          destinationId: selectedScreenIndex,
+          destinationId: selected.screenIndex,
           child: ScopeSwitchGate(
             child: KeyedSubtree(
               key: ValueKey(
-                '${scope.connectionId}:${scope.switchEpoch}:$selectedScreenIndex',
+                '${scope.connectionId}:${scope.switchEpoch}:${selected.id}',
               ),
               child: _buildSelectedScreen(
                 context,
-                selectedScreenIndex,
+                selected.id,
                 selectedVisibleIndex,
               ),
             ),
