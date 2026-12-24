@@ -3,6 +3,8 @@ import 'package:trading_balance_f/features/dca_simulator/domain/dca_calculator.d
 import 'package:trading_balance_f/features/dca_simulator/domain/dca_models.dart';
 import 'package:trading_balance_f/features/dca_simulator/domain/dca_scenarios.dart';
 
+import 'dca_fixtures.dart';
+
 /// A made-up position. Every expected figure comes from a separate Python run
 /// of the same formulas, never from this code.
 DcaInputs position({
@@ -289,6 +291,217 @@ void main() {
         DcaScenario.d: (1, 2609.842140, 500),
       });
     });
+  });
+
+  group('handling near liquidation', () {
+    DcaResult handled(
+      DcaInputs inputs,
+      DcaScenario scenario,
+      DcaHandling handling,
+    ) => simulateDca(
+      dcaGuarded(inputs, DcaGuard(handling: handling)),
+      scenario.prices(inputs.price),
+    );
+
+    /// Net assets, closed coins, added money; null is a liquidation.
+    void check(
+      DcaInputs inputs,
+      Map<(DcaScenario, DcaHandling), (double, double, double)> expected,
+    ) {
+      for (final MapEntry(key: (scenario, way), value: (net, closed, added))
+          in expected.entries) {
+        final reason = '${scenario.letter} ${way.name}';
+        final result = handled(inputs, scenario, way);
+        expect(result.isOpen, isTrue, reason: reason);
+        final last = result.months.last;
+        final actions = [
+          result.opening,
+          for (final month in result.months) month.action,
+        ].nonNulls;
+        expect(last.netAssets, near(net), reason: reason);
+        expect(
+          actions.fold(0.0, (sum, a) => sum + a.closed),
+          near(closed),
+          reason: reason,
+        );
+        expect(
+          actions.fold(0.0, (sum, a) => sum + a.added),
+          near(added),
+          reason: reason,
+        );
+        expect(
+          last.capital,
+          near(
+            inputs.quantity * inputs.entry! * (inputs.isShort ? -1 : 1) +
+                inputs.openingAssets -
+                inputs.openingPrincipal +
+                2400 +
+                added,
+          ),
+          reason: reason,
+        );
+        expect(
+          last.netAssetsAt(last.breakEven!),
+          near(last.capital!),
+          reason: reason,
+        );
+      }
+    }
+
+    test('a margin long', () {
+      check(dcaMarginLong, {
+        (DcaScenario.a, DcaHandling.noLoan): (8721.669756, 0, 0),
+        (DcaScenario.a, DcaHandling.protect): (8185.776343, 0, 0),
+        (DcaScenario.b, DcaHandling.reduce): (8521.019815, 0, 0),
+        (DcaScenario.d, DcaHandling.reduce): (1571.220997, 9.679839, 0),
+        (DcaScenario.d, DcaHandling.topUp): (1920.486291, 0, 206.631229),
+        (DcaScenario.e, DcaHandling.noLoan): (644.915083, 0, 0),
+        (DcaScenario.e, DcaHandling.protect): (663.257049, 0, 0),
+      });
+      for (final (way, threshold) in [
+        (DcaHandling.none, 43.989954),
+        (DcaHandling.noLoan, 41.328855),
+        (DcaHandling.protect, 37.526147),
+      ]) {
+        final stop = handled(dcaMarginLong, DcaScenario.d, way).liquidation!;
+        expect(stop.month, 8);
+        expect(stop.threshold, near(threshold));
+        expect(stop.capital, near(2000));
+      }
+    });
+
+    test('contracts close to liquidation are handled on the first day', () {
+      check(dcaFuturesLong, {
+        (DcaScenario.a, DcaHandling.reduce): (7766.567032, 1.588138, 0),
+        (DcaScenario.b, DcaHandling.topUp): (18747.630031, 0, 1000),
+        (DcaScenario.d, DcaHandling.reduce): (1797.735926, 2.093326, 0),
+        (DcaScenario.e, DcaHandling.reduce): (614.859329, 1.588138, 0),
+      });
+      final spent = handled(dcaFuturesLong, DcaScenario.a, DcaHandling.topUp);
+      expect(spent.opening!.added, near(1000));
+      expect(spent.liquidation!.month, 2);
+      expect(spent.liquidation!.threshold, near(1604.924230));
+      expect(spent.liquidation!.capital, near(1900));
+      // Without the own cash there is nothing these ways could do today.
+      expect(
+        handled(dcaFuturesLong, DcaScenario.b, DcaHandling.protect).opening,
+        isNull,
+      );
+      check(dcaFuturesShort, {
+        (DcaScenario.c, DcaHandling.reduce): (1801.135372, 2.349451, 0),
+        (DcaScenario.e, DcaHandling.reduce): (6754.558471, 1.048396, 0),
+        (DcaScenario.e, DcaHandling.topUp): (9347.555970, 0, 771.2),
+        (DcaScenario.e, DcaHandling.noLoan): (8435.615561, 0, 0),
+      });
+      check(dcaMarginShort, {
+        (DcaScenario.c, DcaHandling.reduce): (1537.928628, 2.582820, 0),
+        (DcaScenario.e, DcaHandling.reduce): (6223.577508, 1.200913, 0),
+        (DcaScenario.e, DcaHandling.protect): (7889.708886, 0, 0),
+      });
+    });
+
+    test('closing a part keeps net assets and the average entry', () {
+      final months = handled(
+        dcaMarginLong,
+        DcaScenario.d,
+        DcaHandling.reduce,
+      ).months;
+      final at = months.indexWhere((m) => (m.action?.closed ?? 0) > 0);
+      final month = months[at];
+      final earlier = months[at - 1];
+      expect(month.distancePercent, near(30));
+      expect(month.quantity, near(earlier.quantity - month.action!.closed));
+      expect(month.entry, near(earlier.entry!));
+      final days = month.date.difference(earlier.date).inDays;
+      expect(
+        month.netAssets,
+        near(
+          earlier.netAssetsAt(month.price) -
+              earlier.principal * .1 * days / 365 +
+              200,
+        ),
+      );
+    });
+
+    test('an unknown entry changes only what depends on it', () {
+      final last = run(
+        DcaScenario.e,
+        dcaGuarded(
+          position(entry: null),
+          const DcaGuard(handling: DcaHandling.protect),
+        ),
+      ).months.last;
+      expect(last.netAssets, near(663.257049));
+      expect([last.capital, last.entry, last.profit], everyElement(isNull));
+    });
+
+    test('without debt the last cash buys coins', () {
+      final result = simulateDca(
+        dcaGuarded(
+          position(principal: 100, interest: 0, loan: 5000),
+          const DcaGuard(handling: DcaHandling.protect),
+        ),
+        List.filled(12, 100),
+      );
+      final first = result.months.first;
+      expect(first.debt, near(0));
+      // 200 in cash less 100 debt and 14 days of interest on it.
+      expect(first.quantity, near(10 + (100 - 100 * .1 * 14 / 365) / 100));
+      expect(first.thresholdAfter, 0);
+    });
+  });
+
+  test('what a position needs today reaches exactly the level', () {
+    for (final (inputs, distance, coins, money, levelPrice) in [
+      (dcaMarginLong, 45.3087, 0.0, 0.0, 45.3),
+      (dcaFuturesLong, 5.7789, 1.588138, 1156.8, 3230.437904),
+      (dcaFuturesShort, 14.0133, 1.048396, 771.2, 2104.860314),
+      (dcaMarginShort, 9.1270, 1.200913, 1052.0, 2014.652015),
+    ]) {
+      final need = dcaNeed(inputs);
+      expect(need.distancePercent, closeTo(distance, 1e-4));
+      expect(need.coins, near(coins));
+      expect(need.money, near(money));
+      expect(need.levelPrice, near(levelPrice));
+      expect(need.isSafe, money == 0);
+      if (need.isSafe) continue;
+
+      final isLong = !inputs.isShort;
+      final isFutures = inputs.kind == DcaKind.futures;
+      double distanceWith({double coins = 0, double money = 0}) {
+        final repays = isLong && !isFutures;
+        final closed = coins * inputs.price;
+        return inputs.rule.distancePercent(
+          inputs.price,
+          inputs.rule.threshold(
+            inputs.quantity - coins,
+            inputs.openingAssets + (repays ? 0 : money) - (isLong ? 0 : closed),
+            inputs.openingDebt - (repays ? money : 0) - (isLong ? closed : 0),
+          ),
+        );
+      }
+
+      expect(distanceWith(coins: need.coins), near(30));
+      expect(distanceWith(money: need.money), near(30));
+      expect(distanceWith(coins: need.coins * .99), lessThan(30));
+      expect(distanceWith(money: need.money * .99), lessThan(30));
+    }
+    // Repaying the debt of a margin long, at a level it does not reach yet.
+    final need = dcaNeed(
+      dcaGuarded(dcaMarginLong, const DcaGuard(levelPercent: 60)),
+    );
+    expect(need.money, near(302 - 57.98 * .4 * 10 / 1.05));
+    expect(
+      dcaMarginLong.rule.distancePercent(
+        57.98,
+        dcaMarginLong.rule.threshold(
+          10 - need.coins,
+          0,
+          302 - need.coins * 57.98,
+        ),
+      ),
+      near(60),
+    );
   });
 
   test('dates are the first twelve 15ths after the start', () {

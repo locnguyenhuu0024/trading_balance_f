@@ -69,26 +69,12 @@ class DcaPosition {
   double get debt => principal + interest;
   double get value => quantity * price;
 
-  /// Liquidation price today. A contract counts as bought on credit, or sold
-  /// for money, as in the simulation.
-  double get threshold {
-    final isContract = kind == DcaKind.futures;
-    final cost = isContract ? quantity * entry! : 0.0;
-    return DcaRule(
-      kind: kind,
-      isShort: isShort,
-      ratio: ratio,
-      maintenance: maintenance,
-    ).threshold(
-      quantity,
-      otherAssets + (isShort ? cost : 0),
-      debt + (isShort ? 0 : cost),
-    );
-  }
+  /// Liquidation price today.
+  double get threshold => inputs(const DcaTerms()).threshold;
 
   /// Share of the price that is left until liquidation.
   double get distancePercent =>
-      (isShort ? -1 : 1) * (1 - threshold / price) * 100;
+      inputs(const DcaTerms()).rule.distancePercent(price, threshold);
 
   /// Since the entry, after the interest that is still owed.
   double? get profit => entry == null
@@ -136,6 +122,7 @@ class DcaPosition {
     ratePercent: terms.rateOf(kind, isShort: isShort),
     ratio: ratio,
     maintenance: maintenance,
+    guard: terms.guard,
   );
 }
 

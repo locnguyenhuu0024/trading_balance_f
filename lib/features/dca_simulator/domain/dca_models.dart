@@ -12,7 +12,9 @@ enum DcaField {
   cash(min: 0),
   loan(min: 0),
   ratePercent(min: 0, max: 100),
-  price(min: 0, exclusive: true);
+  price(min: 0, exclusive: true),
+  level(min: 5, max: 80),
+  reserve(min: 0);
 
   const DcaField({required this.min, this.max, this.exclusive = false});
 
@@ -41,6 +43,68 @@ enum DcaKind {
   futures,
 }
 
+/// What is done when the usual DCA would leave the price too close to
+/// liquidation.
+enum DcaHandling {
+  /// The usual DCA all the same.
+  none,
+
+  /// Only the own cash adds exposure.
+  noLoan,
+
+  /// The own cash repays debt or becomes margin instead of adding exposure.
+  protect,
+
+  /// As [protect], then as much is closed as the level still needs.
+  reduce,
+
+  /// As [protect], then as much money is added, while the reserve lasts.
+  topUp;
+
+  /// Whether it can also act on the start day, without a monthly cash.
+  bool get actsToday => this == reduce || this == topUp;
+}
+
+/// When and how a position near liquidation is handled.
+class DcaGuard {
+  const DcaGuard({
+    this.handling = DcaHandling.none,
+    this.levelPercent = 30,
+    this.reserve = 1000,
+  });
+
+  final DcaHandling handling;
+
+  /// Wanted distance to liquidation.
+  final double levelPercent;
+
+  /// All the money that [DcaHandling.topUp] may add.
+  final double reserve;
+
+  DcaGuard copyWith({
+    DcaHandling? handling,
+    double? levelPercent,
+    double? reserve,
+  }) => DcaGuard(
+    handling: handling ?? this.handling,
+    levelPercent: levelPercent ?? this.levelPercent,
+    reserve: reserve ?? this.reserve,
+  );
+}
+
+/// What was done instead of the usual DCA.
+class DcaAction {
+  const DcaAction(this.handling, {this.closed = 0, this.added = 0});
+
+  final DcaHandling handling;
+
+  /// Coins closed.
+  final double closed;
+
+  /// Money added from the reserve.
+  final double added;
+}
+
 /// Everything one run needs besides its twelve prices.
 class DcaInputs {
   const DcaInputs({
@@ -58,6 +122,7 @@ class DcaInputs {
     this.price = 0,
     this.otherAssets = 0,
     this.maintenance = 0.005,
+    this.guard = const DcaGuard(),
   }) : assert(kind == DcaKind.margin || entry != null);
 
   final double quantity;
@@ -94,6 +159,29 @@ class DcaInputs {
 
   /// Futures: share of the position value at which it is liquidated.
   final double maintenance;
+  final DcaGuard guard;
+
+  DcaRule get rule => DcaRule(
+    kind: kind,
+    isShort: isShort,
+    ratio: ratio,
+    maintenance: maintenance,
+  );
+
+  // A contract is counted as if its value had been bought on credit, or sold
+  // for money: net assets are then coins, plus assets, minus debt for all.
+  double get openingAssets =>
+      otherAssets +
+      (kind == DcaKind.futures && isShort ? quantity * entry! : 0);
+  double get openingPrincipal => kind == DcaKind.margin
+      ? principal
+      : isShort
+      ? 0
+      : quantity * entry!;
+  double get openingDebt => openingPrincipal + interest;
+
+  /// Liquidation price before anything is done.
+  double get threshold => rule.threshold(quantity, openingAssets, openingDebt);
 }
 
 /// The rule that liquidates a position.
@@ -126,6 +214,63 @@ class DcaRule {
 
   bool touches(double price, double threshold) =>
       isShort ? price >= threshold : price <= threshold;
+
+  /// Share of [price] that is left until [threshold].
+  double distancePercent(double price, double threshold) =>
+      (isShort ? -1 : 1) * (1 - threshold / price) * 100;
+
+  /// The price whose distance to [threshold] is [levelPercent].
+  double priceAt(double threshold, double levelPercent) =>
+      threshold / _share(levelPercent);
+
+  double _share(double levelPercent) =>
+      1 - (isShort ? -1 : 1) * levelPercent / 100;
+
+  /// The least money that brings the distance to [levelPercent]: debt repaid
+  /// for a margin long, money added for the others.
+  double moneyFor(
+    double levelPercent, {
+    required double price,
+    required double quantity,
+    required double assets,
+    required double debt,
+  }) {
+    final wanted = price * _share(levelPercent) * quantity;
+    final money = switch ((kind, isShort)) {
+      (DcaKind.margin, false) => debt - (assets + wanted) / ratio,
+      (DcaKind.margin, true) => ratio * (wanted + debt) - assets,
+      (DcaKind.futures, false) => debt - assets - wanted * (1 - maintenance),
+      (DcaKind.futures, true) => wanted * (1 + maintenance) + debt - assets,
+    };
+    return money > 0 ? money : 0;
+  }
+
+  /// The fewest coins to close at [price] for a distance of [levelPercent].
+  double coinsFor(
+    double levelPercent, {
+    required double price,
+    required double quantity,
+    required double assets,
+    required double debt,
+  }) {
+    final money = moneyFor(
+      levelPercent,
+      price: price,
+      quantity: quantity,
+      assets: assets,
+      debt: debt,
+    );
+    // Each coin closed settles its price and no longer needs the money that
+    // protected it at the wanted threshold.
+    final threshold = price * _share(levelPercent);
+    final each = switch ((kind, isShort)) {
+      (DcaKind.margin, false) => price - threshold / ratio,
+      (DcaKind.margin, true) => ratio * threshold - price,
+      (DcaKind.futures, false) => price - threshold * (1 - maintenance),
+      (DcaKind.futures, true) => threshold * (1 + maintenance) - price,
+    };
+    return (money / each).clamp(0, quantity * 0.999999);
+  }
 }
 
 /// The position right after one DCA.
@@ -142,6 +287,7 @@ class DcaMonth {
     required this.thresholdBefore,
     required this.thresholdAfter,
     required this.rule,
+    this.action,
   });
 
   final DateTime date;
@@ -166,6 +312,9 @@ class DcaMonth {
   final double thresholdAfter;
   final DcaRule rule;
 
+  /// Null for the usual DCA.
+  final DcaAction? action;
+
   double get _side => rule.isShort ? -1 : 1;
   double get marketValue => quantity * price;
   double get netAssets => netAssetsAt(price);
@@ -177,8 +326,11 @@ class DcaMonth {
       ? null
       : principal + interest + (rule.isShort ? marketValue : 0);
   double? get entry => cost == null ? null : cost! / quantity;
-  double? get breakEven =>
-      cost == null ? null : (cost! + _side * interest) / quantity;
+
+  /// Where net assets equal the money paid in.
+  double? get breakEven => capital == null
+      ? null
+      : _side * (capital! - assets + principal + interest) / quantity;
   double? get profit => capital == null ? null : netAssets - capital!;
   double? get roiPercent =>
       capital == null || capital! <= 0 ? null : profit! / capital! * 100;
@@ -188,7 +340,7 @@ class DcaMonth {
     _ => null,
   };
   double? get leverage => netAssets > 0 ? marketValue / netAssets : null;
-  double get distancePercent => _side * (1 - thresholdAfter / price) * 100;
+  double get distancePercent => rule.distancePercent(price, thresholdAfter);
 }
 
 /// The month in which the price touches the threshold.
@@ -212,9 +364,12 @@ class DcaLiquidation {
 }
 
 class DcaResult {
-  const DcaResult({required this.months, this.liquidation});
+  const DcaResult({required this.months, this.liquidation, this.opening});
 
   final List<DcaMonth> months;
+
+  /// What was done on the start day, before the first month.
+  final DcaAction? opening;
   final DcaLiquidation? liquidation;
 
   bool get isOpen => liquidation == null;
@@ -233,6 +388,7 @@ class DcaTerms {
     this.ratePercent = 10,
     this.fundingLongPercent = 10.95,
     this.fundingShortPercent = 0,
+    this.guard = const DcaGuard(),
     this.typedPrices = const {},
   });
 
@@ -243,6 +399,7 @@ class DcaTerms {
   /// Yearly funding paid; 10.95% is 0.01% every eight hours.
   final double fundingLongPercent;
   final double fundingShortPercent;
+  final DcaGuard guard;
 
   /// By coin: month index to price, only for the prices the user typed.
   final Map<String, DcaTypedPrices> typedPrices;
@@ -270,6 +427,7 @@ class DcaTerms {
     double? ratePercent,
     double? fundingLongPercent,
     double? fundingShortPercent,
+    DcaGuard? guard,
     Map<String, DcaTypedPrices>? typedPrices,
   }) => DcaTerms(
     cash: cash ?? this.cash,
@@ -277,6 +435,7 @@ class DcaTerms {
     ratePercent: ratePercent ?? this.ratePercent,
     fundingLongPercent: fundingLongPercent ?? this.fundingLongPercent,
     fundingShortPercent: fundingShortPercent ?? this.fundingShortPercent,
+    guard: guard ?? this.guard,
     typedPrices: typedPrices ?? this.typedPrices,
   );
 
@@ -301,6 +460,9 @@ class DcaTerms {
     'ratePercent': ratePercent,
     'fundingLongPercent': fundingLongPercent,
     'fundingShortPercent': fundingShortPercent,
+    'handling': guard.handling.name,
+    'levelPercent': guard.levelPercent,
+    'reserve': guard.reserve,
     'coins': {
       for (final MapEntry(key: coin, value: scenarios) in typedPrices.entries)
         coin: {
@@ -353,6 +515,14 @@ class DcaTerms {
         fundingShortPercent: isFirstVersion
             ? defaults.fundingShortPercent
             : read(DcaField.ratePercent, data['fundingShortPercent']),
+        // Added later than the other terms.
+        guard: data.containsKey('handling')
+            ? DcaGuard(
+                handling: DcaHandling.values.byName(data['handling'] as String),
+                levelPercent: read(DcaField.level, data['levelPercent']),
+                reserve: read(DcaField.reserve, data['reserve']),
+              )
+            : defaults.guard,
         typedPrices: isFirstVersion
             ? {_firstCoin: prices(data['prices'])}
             : {

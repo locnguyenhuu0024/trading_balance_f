@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -68,7 +70,18 @@ void main() {
                 .copyWith(quantity: 777),
           );
           final terms = container.read(dcaTermsProvider.notifier);
-          terms.update(container.read(dcaTermsProvider)!.copyWith(cash: 150));
+          terms.update(
+            container
+                .read(dcaTermsProvider)!
+                .copyWith(
+                  cash: 150,
+                  guard: const DcaGuard(
+                    handling: DcaHandling.reduce,
+                    levelPercent: 25,
+                    reserve: 400,
+                  ),
+                ),
+          );
           terms.setPrice('SOL', DcaScenario.a, 2, 30);
           terms.setPrice('ETH', DcaScenario.a, 2, 1500);
           await settle();
@@ -92,6 +105,9 @@ void main() {
           container = await start();
           final restored = container.read(dcaTermsProvider)!;
           expect(restored.cash, 150);
+          expect(restored.guard.handling, DcaHandling.reduce);
+          expect(restored.guard.levelPercent, 25);
+          expect(restored.guard.reserve, 400);
           expect(restored.typedPrices, {
             'SOL': {
               DcaScenario.a: {2: 30.0},
@@ -108,6 +124,19 @@ void main() {
         },
       );
     }
+
+    test('from before the handling are still read', () {
+      final data = jsonDecode(const DcaTerms(cash: 5).encode()) as Map
+        ..remove('handling')
+        ..remove('levelPercent')
+        ..remove('reserve');
+      final terms = DcaTerms.decode(jsonEncode(data));
+      expect(terms.cash, 5);
+      expect(terms.guard.handling, DcaHandling.none);
+      expect(terms.guard.levelPercent, 30);
+      // Out of range, so the whole is replaced.
+      expect(DcaTerms.decode(jsonEncode({...data, 'handling': 'x'})).cash, 200);
+    });
 
     test('a storage that fails keeps the values in use', () async {
       final controller = DcaTermsController(_BrokenStorage());
