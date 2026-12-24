@@ -91,7 +91,8 @@ class _SupportResistanceScreenState
                   children: [
                     Row(
                       children: [
-                        if (Navigator.of(context).canPop()) const BackButton(),
+                        if (ModalRoute.canPopOf(context) ?? false)
+                          const BackButton(),
                         Expanded(
                           child: Text(
                             'Hỗ trợ / kháng cự',

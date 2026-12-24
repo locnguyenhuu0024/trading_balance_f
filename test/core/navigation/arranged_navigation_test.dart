@@ -9,6 +9,7 @@ import 'package:trading_balance_f/core/exchange/exchange_registry.dart';
 import 'package:trading_balance_f/core/exchange/exchange_scope.dart';
 import 'package:trading_balance_f/core/navigation/main_navigation_shell.dart';
 import 'package:trading_balance_f/core/navigation/navigation_content_frame.dart';
+import 'package:trading_balance_f/core/navigation/navigation_destination_data.dart';
 import 'package:trading_balance_f/core/navigation/screen_layout.dart';
 import 'package:trading_balance_f/core/navigation/trading_navigation_bar.dart';
 import 'package:trading_balance_f/core/security/secure_storage_helper.dart';
@@ -17,10 +18,24 @@ import 'package:trading_balance_f/features/market/presentation/market_screen.dar
 import 'package:trading_balance_f/features/orders/presentation/orders_screen.dart';
 import 'package:trading_balance_f/features/portfolio/presentation/portfolio_screen.dart';
 import 'package:trading_balance_f/features/settings/presentation/settings_screen.dart';
+import 'package:trading_balance_f/features/support_resistance/data/watchlist_store.dart';
+import 'package:trading_balance_f/features/support_resistance/domain/models.dart';
+import 'package:trading_balance_f/features/support_resistance/presentation/providers/levels_provider.dart';
+import 'package:trading_balance_f/features/support_resistance/presentation/providers/watchlist_provider.dart';
 import 'package:trading_balance_f/features/tools/tools_screen.dart';
 import 'package:trading_balance_f/main.dart' as app;
 
 import '../../support/fake_exchange_adapter.dart';
+import '../../support/fake_market_source.dart';
+import '../../support/fractal_fixtures.dart';
+
+class _EmptyWatchlist implements WatchlistStorage {
+  @override
+  Future<String?> readSnapshot() async => null;
+
+  @override
+  Future<bool> writeSnapshot(String encodedSnapshot) async => true;
+}
 
 class _Adapter extends FakeExchangeAdapter {
   @override
@@ -56,6 +71,28 @@ Future<ProviderContainer> pumpShell(
       configuredConnectionsProvider.overrideWith((ref) async => registry),
       marketListProvider.overrideWith((ref) async => <MarketTicker>[]),
       vndExchangeRateProvider.overrideWith((ref) async => 25400),
+      if (realScreens) ...[
+        ...fractalOverrides(FakeMarketSource(priceAt: (_) => 100)),
+        supportResistanceWatchlistProvider.overrideWith(
+          (ref) => WatchlistController(
+            store: WatchlistStore(storage: _EmptyWatchlist()),
+            loadActiveInstruments: (_) async =>
+                const <SupportResistanceInstrument>[],
+          ),
+        ),
+        supportResistanceLevelsProvider.overrideWith(
+          (ref) => SupportResistanceLevelsController(
+            loadLevels:
+                ({
+                  required marketMode,
+                  required instrumentId,
+                  required timeframe,
+                }) => Future<SupportResistanceMarketSnapshot>.error(
+                  StateError('empty watchlist'),
+                ),
+          ),
+        ),
+      ],
     ],
   );
   await tester.pumpWidget(
@@ -219,11 +256,15 @@ void main() {
     expect(find.byType(NavigationContentFrame), findsOneWidget);
   });
 
-  for (final id in ['home', 'orders', 'market', 'connections', 'settings']) {
+  for (final id in navigationScreens.keys.where((id) => id != 'strategy')) {
     testWidgets('$id as a tab has no back button under an open sheet', (
       tester,
     ) async {
-      await pumpShell(tester, arranged([id], []), realScreens: true);
+      final container = await pumpShell(
+        tester,
+        arranged([id], []),
+        realScreens: true,
+      );
       expect(find.byType(BackButton), findsNothing);
       showModalBottomSheet<void>(
         context: tester.element(find.byType(NavigationContentFrame)),
@@ -238,6 +279,9 @@ void main() {
           .visitChildElements((element) => _rebuildAll(element));
       await tester.pump();
       expect(find.byType(BackButton), findsNothing);
+      // Stops the price timer of BMAG.
+      await tester.pumpWidget(const SizedBox.shrink());
+      container.dispose();
     });
   }
 

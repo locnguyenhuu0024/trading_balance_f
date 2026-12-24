@@ -81,7 +81,8 @@ class _DcaSimulatorScreenState extends ConsumerState<DcaSimulatorScreen> {
                 padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
                 child: Row(
                   children: [
-                    if (Navigator.of(context).canPop()) const BackButton(),
+                    if (ModalRoute.canPopOf(context) ?? false)
+                      const BackButton(),
                     const Expanded(
                       child: Text(
                         'Mô phỏng DCA',
