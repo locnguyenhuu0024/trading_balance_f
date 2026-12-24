@@ -655,6 +655,17 @@ class WebStorageHelper extends SecureStorageHelper {
   }
 
   @override
+  Future<String?> getDcaSimulationJson() async =>
+      _prefs.getString('DCA_SIMULATION');
+
+  @override
+  Future<void> saveDcaSimulationJson(String json) async {
+    if (!await _prefs.setString('DCA_SIMULATION', json)) {
+      throw StateError('Unable to save the DCA terms on the web.');
+    }
+  }
+
+  @override
   Future<String?> getAvatarBodiesJson() async =>
       _prefs.getString('AVATAR_BODIES');
 

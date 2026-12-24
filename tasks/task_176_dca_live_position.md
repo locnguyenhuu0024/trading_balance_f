@@ -1,6 +1,6 @@
 # Task 176 — DCA simulator: live position and stored terms
 
-Status: PENDING
+Status: PASS (coordinator, 2026-12-24)
 Specification: `docs/agents/specs/2026-12-24-dca-simulator-design.md` (Revision 2)
 Plan: PLAN-20261224-dca-simulator-r2
 Agent Role: coordinator (task-specific override, spec D-4); no Codex dispatch
@@ -22,4 +22,8 @@ Allowed: `lib/features/dca_simulator/data/**`, `lib/features/dca_simulator/prese
 - Gate: `flutter analyze --no-pub`; `flutter build web --no-pub`.
 
 ## Result
-PENDING
+RED: without the short/empty/plausibility checks and without dropping a value held by another screen, 4 of 14 tests failed.
+GREEN: 14 of 14; the BMAG storage and security tests also pass. Analyzer clean. `flutter build web --no-pub` exit 0 after the last product change (only one test line changed later).
+The reader has no cache of its own, so invalidating the account provider gives a new network read.
+Stored JSON holds cash, loan, rate and typed prices only; a test proves that the position is absent.
+Reading a real Binance account was not checked. Audit by the same session that wrote the code.

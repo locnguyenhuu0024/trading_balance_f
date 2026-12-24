@@ -181,6 +181,7 @@ class SecureStorageHelper {
   static const String _avatarColors = 'AVATAR_COLORS';
   static const String _avatarBodies = 'AVATAR_BODIES';
   static const String _fractalCoins = 'FRACTAL_COINS';
+  static const String _dcaSimulation = 'DCA_SIMULATION';
   static const String _avatarOutfits = 'AVATAR_OUTFITS';
   static const String _avatarFraming = 'AVATAR_FRAMING';
   static const String _avatarMotion = 'AVATAR_MOTION';
@@ -389,6 +390,11 @@ class SecureStorageHelper {
 
   Future<void> saveFractalCoinsJson(String json) =>
       _storage.write(key: _fractalCoins, value: json);
+
+  Future<String?> getDcaSimulationJson() => _storage.read(key: _dcaSimulation);
+
+  Future<void> saveDcaSimulationJson(String json) =>
+      _storage.write(key: _dcaSimulation, value: json);
 
   Future<String?> getAvatarOutfitsJson() => _storage.read(key: _avatarOutfits);
 
