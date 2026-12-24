@@ -10,6 +10,7 @@ import 'package:trading_balance_f/core/exchange/exchange_models.dart';
 import 'package:trading_balance_f/core/exchange/exchange_scope.dart';
 import 'package:trading_balance_f/core/security/secure_storage_helper.dart';
 import 'package:trading_balance_f/core/theme/app_theme.dart';
+import 'package:trading_balance_f/core/theme/pnl_color.dart';
 import 'package:trading_balance_f/features/dca_simulator/presentation/dca_simulator_screen.dart';
 import 'package:trading_balance_f/features/dca_simulator/presentation/widgets/dca_charts.dart';
 import 'package:trading_balance_f/features/portfolio/presentation/portfolio_screen.dart'
@@ -222,6 +223,29 @@ void main() {
     expect(charts[1].touched, 8);
     expect(charts[1].series.first.values, hasLength(9));
     expect(charts[2].series.map((s) => s.values.length), everyElement(8));
+  });
+
+  testWidgets('every profit, loss and ROI wears its color', (tester) async {
+    for (final (theme, up, down) in [
+      (AppTheme.light, PnlColors.lightPositive, PnlColors.lightNegative),
+      (AppTheme.dark, PnlColors.darkPositive, PnlColors.darkNegative),
+    ]) {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await open(tester, theme: theme);
+      Color? color(Finder text) => tester.widget<Text>(text).style!.color;
+      expect(color(inRow('a', 'Lãi/lỗ +6,456.60')), up);
+      expect(color(inRow('a', 'ROI +230.59%')), up);
+      expect(color(inRow('c', 'Lãi/lỗ -211.71')), down);
+      expect(color(inRow('c', 'ROI -7.56%')), down);
+      final table = find.byType(DataTable);
+      Finder cell(String text) =>
+          find.descendant(of: table, matching: find.text(text));
+      expect(color(cell('-153.15')), down);
+      expect(color(cell('-25.53%')), down);
+      expect(color(cell('+6,456.60')), up);
+      expect(color(cell('+230.59%')), up);
+      expect(color(cell('2,800.00')), isNot(anyOf(up, down)));
+    }
   });
 
   testWidgets('prices: change, invalid value, new read and reset', (

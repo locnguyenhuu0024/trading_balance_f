@@ -206,7 +206,9 @@ class DcaComparison extends StatelessWidget {
                         ),
                         Text(
                           'ROI ${dcaPercent(last.roiPercent, signed: true)}',
-                          style: muted,
+                          style: muted.copyWith(
+                            color: resolvePnlColor(last.roiPercent, palette),
+                          ),
                         ),
                       ],
                     ),
@@ -466,6 +468,11 @@ class _MonthTableState extends State<_MonthTable> {
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
     final DcaResult(:months, :liquidation) = widget.result;
+    // Lãi/lỗ and ROI have the same sign; a touched month shows neither.
+    double? profitAt(int row) =>
+        row < months.length && liquidation?.month != row
+        ? months[row].profit
+        : null;
     final rows = [
       for (final (index, m) in months.indexed)
         [
@@ -530,11 +537,21 @@ class _MonthTableState extends State<_MonthTable> {
               ),
           ],
           rows: [
-            for (final row in rows)
+            for (final (index, row) in rows.indexed)
               DataRow(
                 cells: [
-                  for (final cell in row)
-                    DataCell(Text(cell, style: const TextStyle(fontSize: 13))),
+                  for (final (column, cell) in row.indexed)
+                    DataCell(
+                      Text(
+                        cell,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: const {5, 6}.contains(column)
+                              ? resolvePnlColor(profitAt(index), palette)
+                              : null,
+                        ),
+                      ),
+                    ),
                 ],
               ),
           ],
