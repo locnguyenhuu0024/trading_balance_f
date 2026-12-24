@@ -9,11 +9,57 @@ import '../../../../core/exchange/exchange_scope.dart';
 import '../../../../core/exchange/scoped_read.dart';
 import '../../../../core/security/secure_storage_helper.dart';
 import '../../../../exchanges/binance/binance_adapter.dart';
+import '../../data/dca_holdings.dart';
 import '../../data/dca_position_source.dart';
 import '../../domain/dca_models.dart';
 import '../../domain/dca_scenarios.dart';
 
 final dcaClockProvider = Provider<DateTime Function()>((_) => DateTime.now);
+
+/// Why there is nothing to simulate.
+enum DcaPositionProblem {
+  notBinance,
+  marginUnavailable,
+  noPosition,
+  short,
+  credential,
+  failed,
+}
+
+/// The isolated SOL/USDT long in [account], or the reason why
+/// there is none.
+(DcaPosition?, DcaPositionProblem?) dcaPositionFromAccount(
+  AccountSnapshot account,
+  DateTime now,
+) {
+  final row = _solRow(account);
+  if (row == null) {
+    final wallet = account.walletResults
+        .where((result) => result.wallet == 'Isolated Margin')
+        .firstOrNull;
+    return (
+      null,
+      wallet == null
+          ? DcaPositionProblem.marginUnavailable
+          : wallet.available
+          ? DcaPositionProblem.noPosition
+          : DcaPositionProblem.failed,
+    );
+  }
+  final holding = dcaBinanceMarginHoldings(
+    AccountSnapshot(marginRows: [row]),
+    const {},
+    now,
+  ).firstOrNull?.$1;
+  if (holding == null) return (null, DcaPositionProblem.noPosition);
+  if (holding.isShort) return (null, DcaPositionProblem.short);
+  final position = holding.position;
+  return (position, position == null ? DcaPositionProblem.failed : null);
+}
+
+MarginAccountRow? _solRow(AccountSnapshot account) => account.marginRows
+    .where((row) => row.key?.nativeId == 'SOLUSDT')
+    .firstOrNull;
 
 class DcaPositionState {
   const DcaPositionState({
@@ -136,7 +182,7 @@ class DcaPositionController extends StateNotifier<DcaPositionState> {
           .firstWhere((view) => !view.loading)
           .timeout(const Duration(seconds: 30));
     }
-    return dcaEntryFromCost(costs.current, account);
+    return dcaEntryOf(costs.current, _solRow(account)!, account);
   }
 
   DcaPositionProblem _problem(Object error) {

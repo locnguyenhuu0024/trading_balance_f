@@ -308,7 +308,7 @@ class _PositionCard extends ConsumerWidget {
     final entry = state.entry;
     final ratioSource = position.ratio != state.live!.ratio
         ? 'bạn nhập'
-        : position.ratioFromExchange
+        : position.ruleSource == DcaRuleSource.liquidation
         ? 'theo Binance'
         : 'mặc định, vì Binance chưa cho giá thanh lý';
     final notes = [

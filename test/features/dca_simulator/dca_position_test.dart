@@ -68,7 +68,7 @@ void main() {
       expect(position.interest, 2);
       expect(position.price, 57.98);
       expect(position.ratio, closeTo(1.05, 1e-9));
-      expect(position.ratioFromExchange, isTrue);
+      expect(position.ruleSource, DcaRuleSource.liquidation);
       expect(position.freeQuote, 0);
       expect(position.start, DateTime.utc(2027));
       expect(position.entry, isNull);
@@ -81,7 +81,7 @@ void main() {
           _now,
         );
         expect(position!.ratio, 1.05, reason: text);
-        expect(position.ratioFromExchange, isFalse);
+        expect(position.ruleSource, DcaRuleSource.usual);
       }
     });
 
