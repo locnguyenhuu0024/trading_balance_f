@@ -36,7 +36,7 @@ class DcaInputsPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final typed = terms.typedPrices[scenario] ?? const {};
+    final typed = terms.pricesOf('SOL')[scenario] ?? const {};
     return KeyedSubtree(
       key: ValueKey(revision),
       child: Column(

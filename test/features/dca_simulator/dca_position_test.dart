@@ -281,7 +281,9 @@ void main() {
           final restored = container.read(dcaTermsProvider)!;
           expect(restored.cash, 150);
           expect(restored.typedPrices, {
-            DcaScenario.a: {2: 30.0},
+            'SOL': {
+              DcaScenario.a: {2: 30.0},
+            },
           });
           expect(container.read(dcaPositionProvider).current!.quantity, 10);
           container.read(dcaTermsProvider.notifier).reset();

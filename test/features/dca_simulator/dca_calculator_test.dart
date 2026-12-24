@@ -163,7 +163,9 @@ void main() {
     final last = run(DcaScenario.a).months.last;
     expect(dcaHoldNetAssets(last, 500), near(47564.847729));
     expect(dcaHoldNetAssets(last, 29), isNull);
-    expect(dcaHoldPrices, [60, 100, 150, 200, 250, 300, 400, 500]);
+    expect(dcaHoldPrices('SOL', 57.98), [
+      60, 100, 150, 200, 250, 300, 400, 500, //
+    ]);
   });
 
   test('an unknown entry leaves out only what depends on it', () {
@@ -197,6 +199,96 @@ void main() {
     expect(last.thresholdAfter, 0);
     expect(last.marginLevel, isNull);
     expect(last.leverage, near(1));
+  });
+
+  group('other kinds', () {
+    DcaInputs contract({required bool isShort}) => DcaInputs(
+      kind: DcaKind.futures,
+      isShort: isShort,
+      quantity: 2,
+      entry: 2500,
+      price: 2400,
+      otherAssets: 500,
+      ratePercent: isShort ? 0 : 10.95,
+      start: DateTime.utc(2027),
+    );
+    final borrowed = DcaInputs(
+      isShort: true,
+      quantity: 2,
+      entry: 2500,
+      price: 2400,
+      otherAssets: 5500,
+      start: DateTime.utc(2027),
+    );
+
+    void stops(DcaInputs inputs, Map<DcaScenario, (int, double, double)> at) {
+      for (final MapEntry(key: scenario, value: (month, threshold, capital))
+          in at.entries) {
+        final result = simulateDca(inputs, scenario.prices(2400));
+        final stop = result.liquidation;
+        expect(stop?.month, month - 1, reason: scenario.letter);
+        expect(result.months, hasLength(month - 1));
+        expect(stop!.threshold, near(threshold));
+        expect(stop.capital, near(capital));
+      }
+    }
+
+    test('futures long', () {
+      final inputs = contract(isShort: false);
+      final last = simulateDca(inputs, DcaScenario.b.prices(2400)).months.last;
+      expect(last.quantity, near(3.130823));
+      expect(last.thresholdAfter, near(2623.156472));
+      expect(last.netAssets, near(17747.630031));
+      expect(last.profit, near(14847.630031));
+      expect(last.interest, near(1271.574717));
+      expect(last.netAssetsAt(last.breakEven!), near(2900));
+      expect(last.debt, isNull);
+      expect(last.distancePercent, greaterThan(0));
+      stops(inputs, {
+        DcaScenario.a: (2, 2201.674741, 700),
+        DcaScenario.c: (2, 2232.972694, 700),
+        DcaScenario.d: (8, 2445.695075, 1900),
+        DcaScenario.e: (1, 2271.437186, 500),
+      });
+    });
+
+    test('futures short', () {
+      final inputs = contract(isShort: true);
+      final last = simulateDca(inputs, DcaScenario.e.prices(2400)).months.last;
+      expect(last.quantity, near(6.226248));
+      expect(last.thresholdAfter, near(2029.603701));
+      expect(last.netAssets, near(8576.355970));
+      expect(last.profit, near(5676.355970));
+      expect(last.netAssetsAt(last.breakEven!), near(2900));
+      expect(last.distancePercent, greaterThan(0));
+      expect(dcaHoldNetAssets(last, 2100), isNull);
+      expect(dcaHoldNetAssets(last, 600), greaterThan(last.netAssets));
+      stops(inputs, {
+        DcaScenario.a: (7, 2665.477571, 1700),
+        DcaScenario.b: (2, 2824.845460, 700),
+        DcaScenario.c: (3, 2846.650807, 900),
+        DcaScenario.d: (1, 2736.318408, 500),
+      });
+    });
+
+    test('margin short', () {
+      final last = simulateDca(
+        borrowed,
+        DcaScenario.e.prices(2400),
+      ).months.last;
+      expect(last.thresholdAfter, near(1873.942453));
+      expect(last.netAssets, near(8148.748266));
+      expect(last.profit, near(5248.748266));
+      expect(last.interest, near(427.607703));
+      expect(last.netAssetsAt(last.breakEven!), near(2900));
+      expect(last.marginLevel, greaterThan(1.05));
+      stops(borrowed, {
+        DcaScenario.a: (6, 2438.890276, 1500),
+        DcaScenario.b: (1, 2609.842140, 500),
+        DcaScenario.c: (1, 2609.842140, 500),
+        DcaScenario.d: (1, 2609.842140, 500),
+      });
+    });
   });
 
   test('dates are the first twelve 15ths after the start', () {

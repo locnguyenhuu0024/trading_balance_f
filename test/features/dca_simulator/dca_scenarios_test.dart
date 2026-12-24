@@ -32,6 +32,19 @@ void main() {
     expect(prices[3], 38.4);
   });
 
+  test('cheap coins keep five significant digits', () {
+    expect(DcaScenario.a.prices(0.00001234).first, 0.000011706);
+    expect(DcaScenario.a.prices(1.5).first, 1.4229);
+    expect(DcaScenario.a.prices(2400).first, 2276.65);
+  });
+
+  test('hold prices follow the coin, except for SOL', () {
+    expect(dcaHoldPrices('SOL', 80).first, 60);
+    expect(dcaHoldPrices('ETH', 2400), [
+      2500, 4100, 6200, 8300, 10000, 12000, 17000, 21000, //
+    ]);
+  });
+
   test('a very low live price never gives a zero price', () {
     expect(DcaScenario.e.prices(0.001), everyElement(greaterThan(0)));
   });
@@ -53,12 +66,27 @@ void main() {
   test('terms survive encoding; damaged ones give the defaults', () {
     final terms = const DcaTerms()
         .copyWith(cash: 150, loan: 0, ratePercent: 12.5)
-        .withPrice(DcaScenario.b, 0, 70)
-        .withPrice(DcaScenario.b, 11, 210.5);
+        .withPrice('SOL', DcaScenario.b, 0, 70)
+        .withPrice('ETH', DcaScenario.b, 11, 210.5);
     final decoded = DcaTerms.decode(terms.encode());
     expect(decoded.encode(), terms.encode());
     expect(decoded.typedPrices, {
-      DcaScenario.b: {0: 70.0, 11: 210.5},
+      'SOL': {
+        DcaScenario.b: {0: 70.0},
+      },
+      'ETH': {
+        DcaScenario.b: {11: 210.5},
+      },
+    });
+    final first = DcaTerms.decode(
+      '{"cash":150,"loan":0,"ratePercent":12.5,"prices":{"b":{"0":70}}}',
+    );
+    expect(first.cash, 150);
+    expect(first.fundingLongPercent, 10.95);
+    expect(first.typedPrices, {
+      'SOL': {
+        DcaScenario.b: {0: 70.0},
+      },
     });
 
     final defaults = const DcaTerms().encode();

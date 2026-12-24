@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 const dcaMonthCount = 12;
 
 /// The SOL price for which the paths below were written.
@@ -27,15 +29,21 @@ enum DcaScenario {
   final String title;
   final List<double> basePrices;
 
-  /// The path moved to [livePrice], in cents, with [typed] prices as typed.
+  /// The path moved to [livePrice], with [typed] prices as typed.
   List<double> prices(double livePrice, [Map<int, double> typed = const {}]) =>
       [
         for (final (month, base) in basePrices.indexed)
           typed[month] ??
-              (base * livePrice / dcaPathBasePrice * 100).round().clamp(
-                    1,
-                    double.infinity,
-                  ) /
-                  100,
+              dcaRoundPrice(base * livePrice / dcaPathBasePrice, livePrice),
       ];
+}
+
+/// Two decimals for coins from 10 up, as in the source; five significant
+/// digits below, where cents would be too coarse.
+double dcaRoundPrice(double price, double livePrice) {
+  final decimals = livePrice >= 10
+      ? 2
+      : math.max(2, 4 - (math.log(price) / math.ln10).floor()).clamp(2, 20);
+  final rounded = double.parse(price.toStringAsFixed(decimals));
+  return rounded > 0 ? rounded : math.pow(10, -decimals).toDouble();
 }

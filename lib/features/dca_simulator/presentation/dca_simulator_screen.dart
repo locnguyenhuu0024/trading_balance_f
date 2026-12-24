@@ -177,7 +177,7 @@ class _DcaSimulatorScreenState extends ConsumerState<DcaSimulatorScreen> {
       for (final scenario in DcaScenario.values)
         if (scenario.prices(
               position.price,
-              terms.typedPrices[scenario] ?? const {},
+              terms.pricesOf('SOL')[scenario] ?? const {},
             )
             case final prices)
           (

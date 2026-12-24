@@ -199,7 +199,7 @@ class DcaTermsController extends StateNotifier<DcaTerms?> {
 
   void setPrice(DcaScenario scenario, int month, double price) {
     final terms = state;
-    if (terms != null) update(terms.withPrice(scenario, month, price));
+    if (terms != null) update(terms.withPrice('SOL', scenario, month, price));
   }
 
   void reset() => update(const DcaTerms());

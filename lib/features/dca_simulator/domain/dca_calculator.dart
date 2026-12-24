@@ -1,8 +1,18 @@
 import 'dca_models.dart';
 import 'dca_scenarios.dart';
 
-/// Prices at which net assets are shown once the DCA has ended.
-const dcaHoldPrices = <double>[60, 100, 150, 200, 250, 300, 400, 500];
+/// SOL prices at which net assets are shown once the DCA has ended.
+const _solHoldPrices = <double>[60, 100, 150, 200, 250, 300, 400, 500];
+
+/// The same steps for [coin] at [livePrice], in two significant digits.
+List<double> dcaHoldPrices(String coin, double livePrice) => coin == 'SOL'
+    ? _solHoldPrices
+    : [
+        for (final price in _solHoldPrices)
+          double.parse(
+            (price * livePrice / dcaPathBasePrice).toStringAsPrecision(2),
+          ),
+      ];
 
 /// The first twelve 15ths after [start], as UTC days.
 List<DateTime> dcaDates(DateTime start) {
@@ -16,12 +26,24 @@ List<DateTime> dcaDates(DateTime start) {
 /// Runs the monthly DCA over [prices] until it ends or touches the threshold.
 DcaResult simulateDca(DcaInputs inputs, List<double> prices) {
   assert(prices.length == dcaMonthCount);
-  final DcaInputs(:cash, :loan, :ratio) = inputs;
+  final DcaInputs(:cash, :loan, :isShort, :kind) = inputs;
+  final isFutures = kind == DcaKind.futures;
+  final rule = DcaRule(
+    kind: kind,
+    isShort: isShort,
+    ratio: inputs.ratio,
+    maintenance: inputs.maintenance,
+  );
+  final side = isShort ? -1 : 1;
   var quantity = inputs.quantity;
   var cost = inputs.entry == null ? null : quantity * inputs.entry!;
-  var principal = inputs.principal;
+  // A contract is counted as if its value had been bought on credit, or sold
+  // for money: net assets are then coins, plus assets, minus debt for all.
+  var assets = inputs.otherAssets + (isFutures && isShort ? cost! : 0);
+  var principal = isFutures ? (isShort ? 0.0 : cost!) : inputs.principal;
   var interest = inputs.interest;
-  var capital = cost == null ? null : cost - principal;
+  var capital = cost == null ? null : assets - principal + side * cost;
+  var previousPrice = inputs.price;
   var previous = DateTime.utc(
     inputs.start.year,
     inputs.start.month,
@@ -42,40 +64,56 @@ DcaResult simulateDca(DcaInputs inputs, List<double> prices) {
 
   for (final (month, date) in dcaDates(previous).indexed) {
     final price = prices[month];
+    final borrowed =
+        (isFutures ? 0 : principal) +
+        (isFutures || isShort ? quantity * previousPrice : 0);
     interest +=
-        principal *
+        borrowed *
         (inputs.ratePercent / 100) *
         date.difference(previous).inDays /
         365;
     previous = date;
-    final before = ratio * (principal + interest) / quantity;
-    if (price <= before) return stop(month, date, price, before);
+    previousPrice = price;
+    final before = rule.threshold(quantity, assets, principal + interest);
+    if (rule.touches(price, before)) return stop(month, date, price, before);
 
-    quantity += (cash + loan) / price;
-    if (cost != null) cost += cash + loan;
-    principal += loan;
+    final added = cash + loan;
+    quantity += added / price;
+    if (cost != null) cost += added;
     if (capital != null) capital += cash;
-    final after = ratio * (principal + interest) / quantity;
+    if (isShort) {
+      assets += cash + added;
+    } else if (isFutures) {
+      assets += cash;
+      principal += added;
+    } else {
+      principal += loan;
+    }
+    final after = rule.threshold(quantity, assets, principal + interest);
     months.add(
       DcaMonth(
         date: date,
         price: price,
         quantity: quantity,
         cost: cost,
+        assets: assets,
         principal: principal,
         interest: interest,
         capital: capital,
         thresholdBefore: before,
         thresholdAfter: after,
+        rule: rule,
       ),
     );
-    // Only a very large loan can lift the threshold over the price.
-    if (price <= after) return stop(month, date, price, after);
+    // Only a very large addition can move the threshold past the price.
+    if (rule.touches(price, after)) return stop(month, date, price, after);
   }
   return DcaResult(months: months);
 }
 
-/// Net assets if [last] is simply held until SOL costs [price], without
-/// further interest; null when the price is at or below the threshold.
+/// Net assets if [last] is simply held until the coin costs [price], without
+/// further interest; null when that price liquidates it.
 double? dcaHoldNetAssets(DcaMonth last, double price) =>
-    price <= last.thresholdAfter ? null : last.quantity * price - last.debt;
+    last.rule.touches(price, last.thresholdAfter)
+    ? null
+    : last.netAssetsAt(price);

@@ -32,36 +32,100 @@ enum DcaField {
   }
 }
 
+/// How a position is held, which decides its liquidation.
+enum DcaKind {
+  /// Borrowed coins or money; liquidated at a ratio of assets to debt.
+  margin,
+
+  /// A linear contract; liquidated at a share of its value.
+  futures,
+}
+
 /// Everything one run needs besides its twelve prices.
 class DcaInputs {
   const DcaInputs({
     required this.quantity,
     required this.entry,
-    required this.principal,
-    required this.interest,
     required this.start,
+    this.principal = 0,
+    this.interest = 0,
     this.cash = 200,
     this.loan = 200,
     this.ratePercent = 10,
     this.ratio = 1.05,
-  });
+    this.kind = DcaKind.margin,
+    this.isShort = false,
+    this.price = 0,
+    this.otherAssets = 0,
+    this.maintenance = 0.005,
+  }) : assert(kind == DcaKind.margin || entry != null);
 
   final double quantity;
 
   /// Average entry; null while unknown, which leaves capital, profit and ROI
   /// unknown and nothing else.
   final double? entry;
+
+  /// Margin: borrowed money, without the coins a short has borrowed.
   final double principal;
   final double interest;
 
   /// The UTC day up to which [interest] is counted.
   final DateTime start;
   final double cash;
+
+  /// Exposure added each month on top of [cash].
   final double loan;
+
+  /// Yearly loan interest, or funding for futures.
   final double ratePercent;
 
-  /// Margin level at which the position is taken as liquidated.
+  /// Margin: assets to debt at which the position is liquidated.
   final double ratio;
+  final DcaKind kind;
+  final bool isShort;
+
+  /// Price at [start]; costs that follow the position value need it.
+  final double price;
+
+  /// Margin: assets besides the coin, such as the proceeds of a short.
+  /// Futures: the margin put in, without profit or loss.
+  final double otherAssets;
+
+  /// Futures: share of the position value at which it is liquidated.
+  final double maintenance;
+}
+
+/// The rule that liquidates a position.
+class DcaRule {
+  const DcaRule({
+    this.kind = DcaKind.margin,
+    this.isShort = false,
+    this.ratio = 1.05,
+    this.maintenance = 0.005,
+  });
+
+  final DcaKind kind;
+  final bool isShort;
+  final double ratio;
+  final double maintenance;
+
+  /// Price at which [quantity] coins with [assets] and [debt] in money are
+  /// liquidated; 0 when a long cannot be.
+  double threshold(double quantity, double assets, double debt) {
+    final price = switch ((kind, isShort)) {
+      (DcaKind.margin, false) => (ratio * debt - assets) / quantity,
+      (DcaKind.margin, true) => (assets / ratio - debt) / quantity,
+      (DcaKind.futures, false) =>
+        (debt - assets) / (quantity * (1 - maintenance)),
+      (DcaKind.futures, true) =>
+        (assets - debt) / (quantity * (1 + maintenance)),
+    };
+    return price > 0 ? price : 0;
+  }
+
+  bool touches(double price, double threshold) =>
+      isShort ? price >= threshold : price <= threshold;
 }
 
 /// The position right after one DCA.
@@ -71,38 +135,60 @@ class DcaMonth {
     required this.price,
     required this.quantity,
     required this.cost,
+    required this.assets,
     required this.principal,
     required this.interest,
     required this.capital,
     required this.thresholdBefore,
     required this.thresholdAfter,
+    required this.rule,
   });
 
   final DateTime date;
   final double price;
   final double quantity;
 
-  /// Everything ever paid for [quantity]; null when the entry is unknown.
+  /// Quantity times average entry; null when the entry is unknown.
   final double? cost;
+
+  /// Money held besides the coins.
+  final double assets;
+
+  /// Money owed, without [interest].
   final double principal;
+
+  /// Loan interest or funding so far.
   final double interest;
 
   /// Own money paid in; null when the entry is unknown.
   final double? capital;
   final double thresholdBefore;
   final double thresholdAfter;
+  final DcaRule rule;
 
-  double get debt => principal + interest;
+  double get _side => rule.isShort ? -1 : 1;
   double get marketValue => quantity * price;
-  double get netAssets => marketValue - debt;
+  double get netAssets => netAssetsAt(price);
+  double netAssetsAt(double price) =>
+      _side * quantity * price + assets - principal - interest;
+
+  /// Everything owed, the coins of a short included; null for futures.
+  double? get debt => rule.kind == DcaKind.futures
+      ? null
+      : principal + interest + (rule.isShort ? marketValue : 0);
   double? get entry => cost == null ? null : cost! / quantity;
-  double? get breakEven => cost == null ? null : (cost! + interest) / quantity;
+  double? get breakEven =>
+      cost == null ? null : (cost! + _side * interest) / quantity;
   double? get profit => capital == null ? null : netAssets - capital!;
   double? get roiPercent =>
       capital == null || capital! <= 0 ? null : profit! / capital! * 100;
-  double? get marginLevel => debt > 0 ? marketValue / debt : null;
+  double? get marginLevel => switch (debt) {
+    final debt? when debt > 0 =>
+      (assets + (rule.isShort ? 0 : marketValue)) / debt,
+    _ => null,
+  };
   double? get leverage => netAssets > 0 ? marketValue / netAssets : null;
-  double get distancePercent => (1 - thresholdAfter / price) * 100;
+  double get distancePercent => _side * (1 - thresholdAfter / price) * 100;
 }
 
 /// The month in which the price touches the threshold.
@@ -134,12 +220,19 @@ class DcaResult {
   bool get isOpen => liquidation == null;
 }
 
+/// The coin whose typed prices the first version stored without a name.
+const _firstCoin = 'SOL';
+
+typedef DcaTypedPrices = Map<DcaScenario, Map<int, double>>;
+
 /// Monthly terms and typed prices: all that is kept on the device.
 class DcaTerms {
   const DcaTerms({
     this.cash = 200,
     this.loan = 200,
     this.ratePercent = 10,
+    this.fundingLongPercent = 10.95,
+    this.fundingShortPercent = 0,
     this.typedPrices = const {},
   });
 
@@ -147,24 +240,58 @@ class DcaTerms {
   final double loan;
   final double ratePercent;
 
-  /// Month index to price, only for the prices the user typed.
-  final Map<DcaScenario, Map<int, double>> typedPrices;
+  /// Yearly funding paid; 10.95% is 0.01% every eight hours.
+  final double fundingLongPercent;
+  final double fundingShortPercent;
 
-  DcaTerms copyWith({double? cash, double? loan, double? ratePercent}) =>
-      DcaTerms(
-        cash: cash ?? this.cash,
-        loan: loan ?? this.loan,
-        ratePercent: ratePercent ?? this.ratePercent,
-        typedPrices: typedPrices,
-      );
+  /// By coin: month index to price, only for the prices the user typed.
+  final Map<String, DcaTypedPrices> typedPrices;
 
-  DcaTerms withPrice(DcaScenario scenario, int month, double price) => DcaTerms(
-    cash: cash,
-    loan: loan,
-    ratePercent: ratePercent,
+  DcaTypedPrices pricesOf(String coin) => typedPrices[coin] ?? const {};
+
+  /// The yearly cost that applies to a position.
+  double rateOf(DcaKind kind, {required bool isShort}) => switch (kind) {
+    DcaKind.margin => ratePercent,
+    DcaKind.futures => isShort ? fundingShortPercent : fundingLongPercent,
+  };
+
+  DcaTerms withRate(DcaKind kind, double value, {required bool isShort}) =>
+      switch (kind) {
+        DcaKind.margin => copyWith(ratePercent: value),
+        DcaKind.futures =>
+          isShort
+              ? copyWith(fundingShortPercent: value)
+              : copyWith(fundingLongPercent: value),
+      };
+
+  DcaTerms copyWith({
+    double? cash,
+    double? loan,
+    double? ratePercent,
+    double? fundingLongPercent,
+    double? fundingShortPercent,
+    Map<String, DcaTypedPrices>? typedPrices,
+  }) => DcaTerms(
+    cash: cash ?? this.cash,
+    loan: loan ?? this.loan,
+    ratePercent: ratePercent ?? this.ratePercent,
+    fundingLongPercent: fundingLongPercent ?? this.fundingLongPercent,
+    fundingShortPercent: fundingShortPercent ?? this.fundingShortPercent,
+    typedPrices: typedPrices ?? this.typedPrices,
+  );
+
+  DcaTerms withPrice(
+    String coin,
+    DcaScenario scenario,
+    int month,
+    double price,
+  ) => copyWith(
     typedPrices: {
       ...typedPrices,
-      scenario: {...?typedPrices[scenario], month: price},
+      coin: {
+        ...pricesOf(coin),
+        scenario: {...?pricesOf(coin)[scenario], month: price},
+      },
     },
   );
 
@@ -172,11 +299,16 @@ class DcaTerms {
     'cash': cash,
     'loan': loan,
     'ratePercent': ratePercent,
-    'prices': {
-      for (final MapEntry(:key, :value) in typedPrices.entries)
-        key.name: {
-          for (final MapEntry(key: month, value: price) in value.entries)
-            '$month': price,
+    'fundingLongPercent': fundingLongPercent,
+    'fundingShortPercent': fundingShortPercent,
+    'coins': {
+      for (final MapEntry(key: coin, value: scenarios) in typedPrices.entries)
+        coin: {
+          for (final MapEntry(:key, :value) in scenarios.entries)
+            key.name: {
+              for (final MapEntry(key: month, value: price) in value.entries)
+                '$month': price,
+            },
         },
     },
   });
@@ -192,26 +324,42 @@ class DcaTerms {
         return value;
       }
 
-      final prices = data['prices'] as Map<String, dynamic>;
+      DcaTypedPrices prices(Object? raw) => {
+        for (final MapEntry(:key, :value)
+            in (raw as Map<String, dynamic>).entries)
+          DcaScenario.values.byName(key): {
+            for (final MapEntry(key: month, value: price)
+                in (value as Map<String, dynamic>).entries)
+              RangeError.checkValueInInterval(
+                int.parse(month),
+                0,
+                dcaMonthCount - 1,
+              ): read(
+                DcaField.price,
+                price,
+              ),
+          },
+      };
+
+      const defaults = DcaTerms();
+      final isFirstVersion = data.containsKey('prices');
       return DcaTerms(
         cash: read(DcaField.cash, data['cash']),
         loan: read(DcaField.loan, data['loan']),
         ratePercent: read(DcaField.ratePercent, data['ratePercent']),
-        typedPrices: {
-          for (final MapEntry(:key, :value) in prices.entries)
-            DcaScenario.values.byName(key): {
-              for (final MapEntry(key: month, value: price)
-                  in (value as Map<String, dynamic>).entries)
-                RangeError.checkValueInInterval(
-                  int.parse(month),
-                  0,
-                  dcaMonthCount - 1,
-                ): read(
-                  DcaField.price,
-                  price,
-                ),
-            },
-        },
+        fundingLongPercent: isFirstVersion
+            ? defaults.fundingLongPercent
+            : read(DcaField.ratePercent, data['fundingLongPercent']),
+        fundingShortPercent: isFirstVersion
+            ? defaults.fundingShortPercent
+            : read(DcaField.ratePercent, data['fundingShortPercent']),
+        typedPrices: isFirstVersion
+            ? {_firstCoin: prices(data['prices'])}
+            : {
+                for (final MapEntry(:key, :value)
+                    in (data['coins'] as Map<String, dynamic>).entries)
+                  key: prices(value),
+              },
       );
     } catch (_) {
       return const DcaTerms();

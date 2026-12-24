@@ -403,7 +403,7 @@ class DcaDetails extends StatelessWidget {
             ),
             const SizedBox(height: AppTokens.space3),
             DcaFigures([
-              for (final price in dcaHoldPrices)
+              for (final price in dcaHoldPrices('SOL', dcaPathBasePrice))
                 (
                   'Giá ${dcaInput(price)}',
                   switch (dcaHoldNetAssets(last!, price)) {
