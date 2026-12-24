@@ -382,6 +382,15 @@ void main() {
       expect(spent.liquidation!.month, 2);
       expect(spent.liquidation!.threshold, near(1604.924230));
       expect(spent.liquidation!.capital, near(1900));
+      // An empty reserve does nothing today.
+      final empty = simulateDca(
+        dcaGuarded(
+          dcaFuturesLong,
+          const DcaGuard(handling: DcaHandling.topUp, reserve: 0),
+        ),
+        DcaScenario.b.prices(2400),
+      );
+      expect(empty.opening, isNull);
       // Without the own cash there is nothing these ways could do today.
       expect(
         handled(dcaFuturesLong, DcaScenario.b, DcaHandling.protect).opening,

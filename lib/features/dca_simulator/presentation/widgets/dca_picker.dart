@@ -131,91 +131,70 @@ class _DcaPickerState extends State<DcaPicker> {
     final isSelected = holding.id == widget.selectedId;
     final muted = TextStyle(fontSize: 12, color: palette.muted);
     final words = dcaWordsOf(holding);
-    return Padding(
-      padding: const EdgeInsets.only(top: AppTokens.space2),
-      child: Semantics(
-        button: position != null,
-        enabled: position != null,
-        selected: isSelected,
-        child: Material(
-          color: isSelected ? palette.raised : Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppTokens.radiusMedium),
-            side: BorderSide(
-              color: isSelected ? palette.ink : palette.border,
-              width: isSelected ? 1.5 : 1,
-            ),
+    return DcaChoice(
+      key: ValueKey('dca-holding-${holding.id}'),
+      isSelected: isSelected,
+      onTap: position == null ? null : () => widget.onSelected(holding),
+      child: Row(
+        children: [
+          Icon(
+            position == null
+                ? Icons.block
+                : isSelected
+                ? Icons.radio_button_checked
+                : Icons.radio_button_off,
+            size: 20,
+            color: isSelected ? palette.ink : palette.muted,
           ),
-          child: InkWell(
-            key: ValueKey('dca-holding-${holding.id}'),
-            borderRadius: BorderRadius.circular(AppTokens.radiusMedium),
-            onTap: position == null ? null : () => widget.onSelected(holding),
-            child: Padding(
-              padding: const EdgeInsets.all(AppTokens.space3),
-              child: Row(
-                children: [
-                  Icon(
-                    position == null
-                        ? Icons.block
-                        : isSelected
-                        ? Icons.radio_button_checked
-                        : Icons.radio_button_off,
-                    size: 20,
-                    color: isSelected ? palette.ink : palette.muted,
+          const SizedBox(width: AppTokens.space3),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${holding.pair} · ${words.side}',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: position == null ? palette.muted : null,
                   ),
-                  const SizedBox(width: AppTokens.space3),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+                ),
+                const SizedBox(height: AppTokens.space1),
+                if (position == null)
+                  Text(
+                    '${_product(holding.product)}. '
+                    '${_reason(holding.reason!)}',
+                    style: muted,
+                  )
+                else
+                  Wrap(
+                    spacing: AppTokens.space3,
+                    children: [
+                      Text(_product(holding.product), style: muted),
+                      Text(
+                        '${dcaMoney(position.value)} ${words.quote}',
+                        style: muted.copyWith(color: palette.ink),
+                      ),
+                      if (position.profit case final profit?)
                         Text(
-                          '${holding.pair} · ${words.side}',
-                          style: TextStyle(
+                          'Lãi/lỗ ${dcaSigned(profit)}',
+                          style: muted.copyWith(
                             fontWeight: FontWeight.bold,
-                            color: position == null ? palette.muted : null,
+                            color: resolvePnlColor(profit, palette),
                           ),
                         ),
-                        const SizedBox(height: AppTokens.space1),
-                        if (position == null)
-                          Text(
-                            '${_product(holding.product)}. '
-                            '${_reason(holding.reason!)}',
-                            style: muted,
-                          )
-                        else
-                          Wrap(
-                            spacing: AppTokens.space3,
-                            children: [
-                              Text(_product(holding.product), style: muted),
-                              Text(
-                                '${dcaMoney(position.value)} ${words.quote}',
-                                style: muted.copyWith(color: palette.ink),
-                              ),
-                              if (position.profit case final profit?)
-                                Text(
-                                  'Lãi/lỗ ${dcaSigned(profit)}',
-                                  style: muted.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                    color: resolvePnlColor(profit, palette),
-                                  ),
-                                ),
-                              Text(
-                                position.threshold > 0
-                                    ? 'Cách thanh lý '
-                                          '${dcaPercent(position.distancePercent)}'
-                                    : 'Không có giá thanh lý',
-                                style: muted,
-                              ),
-                            ],
-                          ),
-                      ],
-                    ),
+                      Text(
+                        position.threshold > 0
+                            ? 'Cách thanh lý '
+                                  '${dcaPercent(position.distancePercent)}'
+                            : 'Không có giá thanh lý',
+                        style: muted,
+                      ),
+                    ],
                   ),
-                ],
-              ),
+              ],
             ),
           ),
-        ),
+        ],
       ),
     );
   }

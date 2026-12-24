@@ -61,7 +61,7 @@ class DcaInputsPanel extends StatelessWidget {
             ),
             const SizedBox(height: AppTokens.space3),
           ],
-          _FieldGrid([
+          DcaFieldGrid([
             DcaNumberField(
               key: const Key('dca-cash'),
               label: 'Tiền tự có ($quote)',
@@ -86,7 +86,7 @@ class DcaInputsPanel extends StatelessWidget {
             ),
           ]),
           _heading('Giá $coin của kịch bản ${scenario.letter}'),
-          _FieldGrid([
+          DcaFieldGrid([
             for (final (month, price) in prices.indexed)
               DcaNumberField(
                 key: ValueKey('dca-price-${scenario.name}-$month'),
@@ -98,7 +98,7 @@ class DcaInputsPanel extends StatelessWidget {
               ),
           ], minWidth: 112),
           _heading('Thử với vị thế khác'),
-          _FieldGrid([
+          DcaFieldGrid([
             DcaNumberField(
               key: const Key('dca-quantity'),
               label: 'Số $coin',
@@ -183,11 +183,17 @@ class DcaInputsPanel extends StatelessWidget {
 }
 
 /// As many equal columns as fit; one with large text on a narrow screen.
-class _FieldGrid extends StatelessWidget {
-  const _FieldGrid(this.children, {this.minWidth = 140});
+class DcaFieldGrid extends StatelessWidget {
+  const DcaFieldGrid(
+    this.children, {
+    super.key,
+    this.minWidth = 140,
+    this.maxColumns = 4,
+  });
 
   final List<Widget> children;
   final double minWidth;
+  final int maxColumns;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -196,7 +202,7 @@ class _FieldGrid extends StatelessWidget {
       final wanted = MediaQuery.textScalerOf(context).scale(minWidth);
       final columns = ((constraints.maxWidth + gap) / (wanted + gap))
           .floor()
-          .clamp(1, 4);
+          .clamp(1, maxColumns);
       final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
       return Wrap(
         spacing: gap,

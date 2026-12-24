@@ -129,7 +129,8 @@ class _Run {
         _rule.distancePercent(price, threshold) >= _level) {
       return null;
     }
-    return _restore(price);
+    final action = _restore(price);
+    return action.closed > 0 || action.added > 0 ? action : null;
   }
 
   /// Interest or funding for [days] at the last price; [price] is the next.

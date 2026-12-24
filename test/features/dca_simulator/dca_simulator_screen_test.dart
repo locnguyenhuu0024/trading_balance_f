@@ -11,6 +11,7 @@ import 'package:trading_balance_f/core/theme/pnl_color.dart';
 import 'package:trading_balance_f/exchanges/binance/binance_private_client.dart';
 import 'package:trading_balance_f/features/dca_simulator/presentation/dca_simulator_screen.dart';
 import 'package:trading_balance_f/features/dca_simulator/presentation/widgets/dca_charts.dart';
+import 'package:trading_balance_f/features/dca_simulator/presentation/widgets/dca_format.dart';
 import 'package:trading_balance_f/features/portfolio/presentation/portfolio_screen.dart'
     show hideBalanceProvider;
 
@@ -391,6 +392,139 @@ void main() {
     expect(charts[2].series.map((s) => s.values.length), everyElement(8));
   });
 
+  Finder inWay(String way, String text) => find.descendant(
+    of: find.byKey(ValueKey('dca-handling-$way')),
+    matching: find.text(text),
+  );
+
+  Future<void> handle(WidgetTester tester, String way) async {
+    final row = find.byKey(ValueKey('dca-handling-$way'));
+    await tester.ensureVisible(row);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('the ways of handling are compared and applied', (tester) async {
+    await open(tester);
+    for (final (way, texts) in [
+      ('none', ['+231%', '+204%', '-8%', '× T9', '× T11']),
+      ('noLoan', ['+211%', '+204%', '-10%', '× T9', '-77%']),
+      ('protect', ['+192%', '+204%', '-13%', '× T9', '-76%']),
+      ('reduce', ['+192%', '+204%', '-13%', '-44%', '-76%']),
+      ('topUp', ['+192%', '+204%', '-13%', '-36%', '-76%']),
+    ]) {
+      for (final text in texts) {
+        expect(inWay(way, text), findsOneWidget, reason: '$way $text');
+      }
+    }
+    expect(
+      tester.widget<Text>(inWay('reduce', '-44%')).style!.color,
+      PnlColors.lightNegative,
+    );
+    // Safe today: the price at which the level is reached.
+    expect(find.textContaining('Giá về 45.30'), findsOneWidget);
+    expect(find.text('Xử lý'), findsNothing);
+    await choose(tester, 'd');
+    expect(find.textContaining('Thanh lý ngày 15/09/2027'), findsOneWidget);
+
+    await handle(tester, 'reduce');
+    expect(inRow('d', 'Tài sản ròng 1,571.22'), findsOneWidget);
+    expect(find.textContaining('Thanh lý ngày'), findsNothing);
+    expect(
+      find.textContaining('Đang áp dụng: Giảm vị thế, mức an toàn 30%.'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('xử lý 4 tháng. Tổng đã đóng 9.6798 SOL.'),
+      findsOneWidget,
+    );
+    expect(find.text('Xử lý'), findsOneWidget);
+    expect(find.text('Trả nợ'), findsWidgets);
+    expect(find.textContaining('Đóng '), findsWidgets);
+    expect(find.text('DCA'), findsNWidgets(8));
+
+    await handle(tester, 'topUp');
+    expect(
+      find.textContaining('Tổng đã nạp thêm 206.63 USDT.'),
+      findsOneWidget,
+    );
+    await type(tester, field('dca-reserve'), '0');
+    expect(inWay('topUp', '× T9'), findsOneWidget);
+    await type(tester, field('dca-level'), '20');
+    expect(inWay('reduce', '× T9'), findsOneWidget);
+    await type(tester, field('dca-level'), '90');
+    expect(find.text('Từ 5 đến 80'), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('dca-reset')));
+    await tester.tap(find.byKey(const Key('dca-reset')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('dca-reset-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.text('Từ 5 đến 80'), findsNothing);
+    expect(find.text('Xử lý'), findsNothing);
+    expect(inWay('reduce', '-44%'), findsOneWidget);
+  });
+
+  testWidgets('today tells what reaches the level, for each kind', (
+    tester,
+  ) async {
+    await open(tester, exchanges: both());
+    // The exchange gives 2262 here, so a little less than the reference.
+    expect(find.text('5.75%'), findsOneWidget);
+    expect(find.text('Nạp thêm ký quỹ'), findsOneWidget);
+    expect(find.text('Hoặc đóng bớt'), findsOneWidget);
+    await handle(tester, 'reduce');
+    expect(find.textContaining('Ngay hôm nay: đóng 1.58'), findsOneWidget);
+    await type(tester, field('dca-level'), '5');
+    expect(find.textContaining('Đang ở trên mức an toàn'), findsOneWidget);
+    expect(find.text('Hoặc đóng bớt'), findsNothing);
+    expect(find.textContaining('Ngay hôm nay'), findsNothing);
+    await type(tester, field('dca-level'), '30');
+
+    final short = find.text('ETH/USDT · Bán khống');
+    await tester.ensureVisible(short);
+    await tester.tap(short);
+    await tester.pumpAndSettle();
+    expect(find.text('771.20 USDT'), findsOneWidget);
+    expect(find.textContaining('1.0484 ETH (≈ '), findsOneWidget);
+    await type(tester, field('dca-level'), '10');
+    expect(find.textContaining('Giá lên 2,487.56'), findsOneWidget);
+
+    // A margin long repays its debt.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await open(tester);
+    await type(tester, field('dca-level'), '60');
+    expect(find.text('Trả bớt nợ'), findsOneWidget);
+    expect(find.text('81.13 USDT'), findsOneWidget);
+    // Without debt there is no liquidation.
+    await type(tester, field('dca-principal'), '0');
+    await type(tester, field('dca-interest'), '0');
+    expect(find.textContaining('không có giá thanh lý'), findsOneWidget);
+  });
+
+  testWidgets('today on a cross position is called approximate', (
+    tester,
+  ) async {
+    await open(tester);
+    expect(find.textContaining('chỉ gần đúng'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await open(
+      tester,
+      exchanges: DcaExchanges(
+        hasBinance: false,
+        okxRows: [dcaOkxSwap(mode: 'cross')],
+      ),
+    );
+    expect(find.textContaining('chỉ gần đúng'), findsOneWidget);
+  });
+
+  test('amounts are rounded up to what is shown', () {
+    expect(dcaRoundUp(1156.8, isMoney: true), 1156.8);
+    expect(dcaRoundUp(1.0483961), 1.0484);
+    expect(dcaRoundUp(0.00123401), closeTo(0.0012341, 1e-12));
+    expect(dcaRoundUp(0), 0);
+  });
+
   testWidgets('every profit, loss and ROI wears its color', (tester) async {
     for (final (theme, up, down) in [
       (AppTheme.light, PnlColors.lightPositive, PnlColors.lightNegative),
@@ -579,6 +713,7 @@ void main() {
             theme: theme,
             exchanges: both(),
           );
+          await handle(tester, 'reduce');
           for (final scenario in ['b', 'd', 'e']) {
             await choose(tester, scenario);
             expect(tester.takeException(), isNull);

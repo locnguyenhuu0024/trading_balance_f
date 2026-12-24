@@ -20,6 +20,7 @@ import 'providers/dca_simulator_provider.dart';
 import 'widgets/dca_format.dart';
 import 'widgets/dca_inputs.dart';
 import 'widgets/dca_picker.dart';
+import 'widgets/dca_protection.dart';
 import 'widgets/dca_results.dart';
 
 class DcaSimulatorScreen extends ConsumerStatefulWidget {
@@ -43,8 +44,8 @@ class _DcaSimulatorScreenState extends ConsumerState<DcaSimulatorScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Về mặc định?'),
         content: const Text(
-          'Giá bạn đã nhập cho mọi coin, tiền mỗi tháng, lãi vay và funding '
-          'sẽ trở về ban đầu.',
+          'Giá bạn đã nhập cho mọi coin, tiền mỗi tháng, lãi vay, funding và '
+          'cách xử lý khi gần thanh lý sẽ trở về ban đầu.',
         ),
         actions: [
           TextButton(
@@ -198,6 +199,22 @@ class _DcaSimulatorScreenState extends ConsumerState<DcaSimulatorScreen> {
             result: simulateDca(inputs, prices),
           ),
     ];
+    final guard = terms.guard;
+    final revision = (state.readAt, _resets, holding.id);
+    final handled = {
+      for (final handling in DcaHandling.values)
+        handling: {
+          for (final run in runs)
+            run.scenario: handling == guard.handling
+                ? run.result
+                : simulateDca(
+                    position.inputs(
+                      terms.copyWith(guard: guard.copyWith(handling: handling)),
+                    ),
+                    run.prices,
+                  ),
+        },
+    };
     final results = Column(
       children: [
         picker,
@@ -207,14 +224,30 @@ class _DcaSimulatorScreenState extends ConsumerState<DcaSimulatorScreen> {
           position: position,
           onRead: _read,
         ),
+        DcaTodayCard(
+          words: words,
+          inputs: inputs,
+          isCross: holding.product.isCross,
+        ),
+        DcaProtectionCard(
+          revision: revision,
+          words: words,
+          guard: guard,
+          results: handled,
+          onChanged: (guard) => ref
+              .read(dcaTermsProvider.notifier)
+              .update(terms.copyWith(guard: guard)),
+        ),
         DcaComparison(
           words: words,
+          guard: guard,
           runs: runs,
           selected: _selected,
           onSelected: (scenario) => setState(() => _selected = scenario),
         ),
         DcaDetails(
           words: words,
+          guard: guard,
           price: position.price,
           runs: runs,
           selected: _selected,
@@ -229,7 +262,7 @@ class _DcaSimulatorScreenState extends ConsumerState<DcaSimulatorScreen> {
         children: [
           const DcaHeading('Thay đổi giả định'),
           DcaInputsPanel(
-            revision: (state.readAt, _resets, holding.id),
+            revision: revision,
             words: words,
             showsCollateral:
                 holding.isShort ||

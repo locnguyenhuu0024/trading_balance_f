@@ -1,6 +1,6 @@
 # Implementation Plan: DCA simulator, handling a position near liquidation
 
-Status: EXECUTING (approved by the user, chat, 2026-12-24: "Duyệt, làm luôn")
+Status: DONE (approved by the user, chat, 2026-12-24: "Duyệt, làm luôn")
 Revision: 1
 Date: 2026-12-24
 Tier: M

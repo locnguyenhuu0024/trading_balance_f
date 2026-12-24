@@ -52,6 +52,54 @@ class DcaHeading extends StatelessWidget {
   );
 }
 
+/// One of several options, of which one is chosen.
+class DcaChoice extends StatelessWidget {
+  const DcaChoice({
+    super.key,
+    required this.isSelected,
+    required this.onTap,
+    required this.child,
+  });
+
+  final bool isSelected;
+
+  /// Null for an option that cannot be chosen.
+  final VoidCallback? onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: AppTokens.space2),
+      child: Semantics(
+        button: onTap != null,
+        enabled: onTap != null,
+        selected: isSelected,
+        child: Material(
+          color: isSelected ? palette.raised : Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppTokens.radiusMedium),
+            side: BorderSide(
+              color: isSelected ? palette.ink : palette.border,
+              width: isSelected ? 1.5 : 1,
+            ),
+          ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(AppTokens.radiusMedium),
+            onTap: onTap,
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(AppTokens.space3),
+              child: child,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Label above value, side by side as far as they fit.
 class DcaFigures extends StatelessWidget {
   const DcaFigures(this.figures, {super.key});
@@ -94,12 +142,14 @@ class DcaComparison extends StatelessWidget {
   const DcaComparison({
     super.key,
     required this.words,
+    required this.guard,
     required this.runs,
     required this.selected,
     required this.onSelected,
   });
 
   final DcaWords words;
+  final DcaGuard guard;
   final List<DcaRun> runs;
   final DcaScenario selected;
   final ValueChanged<DcaScenario> onSelected;
@@ -122,6 +172,12 @@ class DcaComparison extends StatelessWidget {
         children: [
           const DcaHeading('So sánh 5 kịch bản sau 12 tháng'),
           const SizedBox(height: AppTokens.space1),
+          if (guard.handling != DcaHandling.none)
+            Text(
+              'Đang áp dụng: ${dcaHandlingName(guard.handling)}, '
+              'mức an toàn ${dcaInput(guard.levelPercent)}%.',
+              style: const TextStyle(fontSize: 12),
+            ),
           Wrap(
             spacing: AppTokens.space3,
             children: [
@@ -148,83 +204,61 @@ class DcaComparison extends StatelessWidget {
 
   Widget _row(DcaRun run, double widest, AppPalette palette) {
     final DcaRun(:scenario, :result) = run;
-    final isSelected = scenario == selected;
     final stop = result.liquidation;
     final last = result.months.lastOrNull;
     final capital = stop == null ? last!.capital : stop.capital;
     final muted = TextStyle(fontSize: 12, color: palette.muted);
-    return Semantics(
-      button: true,
-      selected: isSelected,
-      child: Padding(
-        padding: const EdgeInsets.only(top: AppTokens.space2),
-        child: Material(
-          color: isSelected ? palette.raised : Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppTokens.radiusMedium),
-            side: BorderSide(
-              color: isSelected ? palette.ink : palette.border,
-              width: isSelected ? 1.5 : 1,
-            ),
+    return DcaChoice(
+      key: ValueKey('dca-scenario-${scenario.name}'),
+      isSelected: scenario == selected,
+      onTap: () => onSelected(scenario),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${scenario.letter} · ${scenario.title}',
+            style: const TextStyle(fontWeight: FontWeight.bold),
           ),
-          child: InkWell(
-            key: ValueKey('dca-scenario-${scenario.name}'),
-            borderRadius: BorderRadius.circular(AppTokens.radiusMedium),
-            onTap: () => onSelected(scenario),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(AppTokens.space3),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${scenario.letter} · ${scenario.title}',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: AppTokens.space1),
-                  if (stop != null)
-                    Text(
-                      'Thanh lý ${dcaMonthName(stop.date)} · '
-                      'vốn đã nạp ${dcaMoney(capital)} ${words.quote}',
-                      style: muted.copyWith(
-                        color: palette.ink,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    )
-                  else
-                    Wrap(
-                      spacing: AppTokens.space3,
-                      children: [
-                        Text(
-                          'Tài sản ròng ${dcaMoney(last!.netAssets)}',
-                          style: muted.copyWith(color: palette.ink),
-                        ),
-                        Text(
-                          'Lãi/lỗ ${dcaSigned(last.profit)}',
-                          style: muted.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: resolvePnlColor(last.profit, palette),
-                          ),
-                        ),
-                        Text(
-                          'ROI ${dcaPercent(last.roiPercent, signed: true)}',
-                          style: muted.copyWith(
-                            color: resolvePnlColor(last.roiPercent, palette),
-                          ),
-                        ),
-                      ],
-                    ),
-                  const SizedBox(height: AppTokens.space2),
-                  if (capital != null) _bar(capital / widest, palette.muted),
-                  if (stop == null) ...[
-                    const SizedBox(height: 2),
-                    _bar(last!.netAssets / widest, palette.ink),
-                  ],
-                ],
+          const SizedBox(height: AppTokens.space1),
+          if (stop != null)
+            Text(
+              'Thanh lý ${dcaMonthName(stop.date)} · '
+              'vốn đã nạp ${dcaMoney(capital)} ${words.quote}',
+              style: muted.copyWith(
+                color: palette.ink,
+                fontWeight: FontWeight.bold,
               ),
+            )
+          else
+            Wrap(
+              spacing: AppTokens.space3,
+              children: [
+                Text(
+                  'Tài sản ròng ${dcaMoney(last!.netAssets)}',
+                  style: muted.copyWith(color: palette.ink),
+                ),
+                Text(
+                  'Lãi/lỗ ${dcaSigned(last.profit)}',
+                  style: muted.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: resolvePnlColor(last.profit, palette),
+                  ),
+                ),
+                Text(
+                  'ROI ${dcaPercent(last.roiPercent, signed: true)}',
+                  style: muted.copyWith(
+                    color: resolvePnlColor(last.roiPercent, palette),
+                  ),
+                ),
+              ],
             ),
-          ),
-        ),
+          const SizedBox(height: AppTokens.space2),
+          if (capital != null) _bar(capital / widest, palette.muted),
+          if (stop == null) ...[
+            const SizedBox(height: 2),
+            _bar(last!.netAssets / widest, palette.ink),
+          ],
+        ],
       ),
     );
   }
@@ -247,6 +281,7 @@ class DcaDetails extends StatelessWidget {
   const DcaDetails({
     super.key,
     required this.words,
+    required this.guard,
     required this.price,
     required this.runs,
     required this.selected,
@@ -254,6 +289,7 @@ class DcaDetails extends StatelessWidget {
   });
 
   final DcaWords words;
+  final DcaGuard guard;
 
   /// Today's price.
   final double price;
@@ -269,6 +305,24 @@ class DcaDetails extends StatelessWidget {
           : step,
   ];
 
+  /// What the way of handling did on this path; null for the usual DCA.
+  String? _handled(DcaResult result) {
+    if (guard.handling == DcaHandling.none) return null;
+    final monthly = [for (final m in result.months) ?m.action];
+    final actions = [?result.opening, ...monthly];
+    final closed = actions.fold(0.0, (sum, action) => sum + action.closed);
+    final added = actions.fold(0.0, (sum, action) => sum + action.added);
+    return [
+      '${dcaHandlingName(guard.handling)}: '
+          '${monthly.isEmpty ? 'không tháng nào cần xử lý' : 'xử lý ${monthly.length} tháng'}.',
+      if (result.opening case final opening?)
+        'Ngay hôm nay: ${words.action(opening).toLowerCase()} '
+            '${opening.closed > 0 ? words.coin : words.quote}.',
+      if (closed > 0) 'Tổng đã đóng ${dcaQuantity(closed)} ${words.coin}.',
+      if (added > 0) 'Tổng đã nạp thêm ${dcaMoney(added)} ${words.quote}.',
+    ].join(' ');
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
@@ -279,6 +333,7 @@ class DcaDetails extends StatelessWidget {
     final last = months.lastOrNull;
     // Without a DCA in the touched month its price is not in [months].
     final extra = stop != null && stop.month == months.length ? stop : null;
+    final handled = _handled(result);
     final noRoi =
         months.any((m) => m.capital != null && m.capital! <= 0) ||
         (stop?.capital ?? 1) <= 0;
@@ -325,6 +380,10 @@ class DcaDetails extends StatelessWidget {
                 ('Tài sản / nợ', dcaMoney(last.marginLevel), null),
               ('Đòn bẩy', _times(last.leverage), null),
             ]),
+          if (handled != null) ...[
+            const SizedBox(height: AppTokens.space3),
+            Text(handled, style: const TextStyle(fontSize: 12)),
+          ],
           if (noRoi) ...[
             const SizedBox(height: AppTokens.space2),
             Text(
@@ -417,7 +476,12 @@ class DcaDetails extends StatelessWidget {
           ],
           const SizedBox(height: AppTokens.space5),
           const DcaHeading('Từng tháng'),
-          _MonthTable(words: words, result: result, extra: extra),
+          _MonthTable(
+            words: words,
+            showsActions: guard.handling != DcaHandling.none,
+            result: result,
+            extra: extra,
+          ),
           if (stop == null) ...[
             const SizedBox(height: AppTokens.space5),
             const DcaHeading('Nếu giữ nguyên sau lần DCA cuối'),
@@ -453,10 +517,12 @@ String _times(double? value) =>
 class _MonthTable extends StatefulWidget {
   const _MonthTable({
     required this.words,
+    required this.showsActions,
     required this.result,
     required this.extra,
   });
   final DcaWords words;
+  final bool showsActions;
   final DcaResult result;
 
   /// The touched month when it had no DCA.
@@ -495,6 +561,12 @@ class _MonthTableState extends State<_MonthTable> {
         (row, _) => liquidation?.month == row ? 'Thanh lý' : 'Đang giữ',
         'Thanh lý',
       ),
+      if (widget.showsActions)
+        (
+          'Xử lý',
+          (_, m) => m.action == null ? 'DCA' : words.action(m.action!),
+          dcaUnknown,
+        ),
       (
         'Tài sản ròng',
         (row, m) => dcaMoney(liquidation?.month == row ? null : m.netAssets),
@@ -548,9 +620,9 @@ class _MonthTableState extends State<_MonthTable> {
           dataRowMaxHeight: double.infinity,
           dividerThickness: 0.5,
           columns: [
-            for (final (index, (name, _, _)) in columns.indexed)
+            for (final (name, _, _) in columns)
               DataColumn(
-                numeric: index != 0 && index != 2,
+                numeric: !const {'Ngày', 'Trạng thái', 'Xử lý'}.contains(name),
                 label: Text(
                   name,
                   style: TextStyle(
@@ -571,7 +643,11 @@ class _MonthTableState extends State<_MonthTable> {
                         cell,
                         style: TextStyle(
                           fontSize: 13,
-                          color: const {5, 6}.contains(column)
+                          color:
+                              const {
+                                'Lãi/lỗ',
+                                'ROI',
+                              }.contains(columns[column].$1)
                               ? resolvePnlColor(profitAt(index), palette)
                               : null,
                         ),
